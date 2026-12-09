@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from "sonner";
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { useImmichMapStyle } from '@/hooks/useImmichMapStyle'
+import { useMapStyle } from '@/hooks/useMapStyle'
 
 export interface IAssetDetail {
   id: string
@@ -182,8 +182,7 @@ function PersonChip({ person: p, exImmichUrl, isHidden: hidden, onUpdate }: Pers
 
 function MiniMap({ latitude, longitude }: { latitude: number; longitude: number }) {
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
-  const styleUrl = useImmichMapStyle(isDark)
+  const styleUrl = useMapStyle()
 
   useEffect(() => {
     if (!mapContainerRef.current) return
