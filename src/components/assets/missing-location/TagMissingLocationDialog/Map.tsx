@@ -1,67 +1,84 @@
 "use client";
 
-// IMPORTANT: the order matters!
-import "leaflet/dist/leaflet.css";
-import L, { LatLngExpression } from 'leaflet';
-
-// Fix default marker icons for bundlers that don't support ~ aliases
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
-
-L.Icon.Default.mergeOptions({
-  iconUrl: typeof markerIcon === 'string' ? markerIcon : markerIcon.src,
-  iconRetinaUrl: typeof markerIcon2x === 'string' ? markerIcon2x : markerIcon2x.src,
-  shadowUrl: typeof markerShadow === 'string' ? markerShadow : markerShadow.src,
-});
-
-import { MapContainer, TileLayer, useMapEvents } from "react-leaflet";
-import { useState } from "react";
+import "maplibre-gl/dist/maplibre-gl.css";
+import maplibregl from "maplibre-gl";
+import { useEffect, useRef, useState } from "react";
 import { IPlace } from "@/types/common";
-import CustomMarker from "./CustomMarker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useMapStyle } from "@/hooks/useMapStyle";
+import { useMapContainerResize } from "@/hooks/useMapContainerResize";
 
 interface MapComponentProps {
   location: IPlace;
   onLocationChange: (place: IPlace) => void;
 }
 
-interface MapMouseHandlerProps {
-  onMouseDown: (coords: LatLngExpression) => void;
-}
-
-const MapMouseHandler = ({ onMouseDown }: MapMouseHandlerProps) => {
-  useMapEvents({
-    // Handle mouse events
-    mousedown: (e) => {
-      onMouseDown(e.latlng);
-    },
-  });
-  return null;
-};
 
 export default function Map({ location, onLocationChange }: MapComponentProps) {
-  const [position, setPosition] = useState<LatLngExpression>([location.latitude, location.longitude]);
+  const styleUrl = useMapStyle();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [locationName, setLocationName] = useState(location.name || "");
 
-  const handleClick = (coords: LatLngExpression) => {
-    const normalized = L.latLng(coords);
+  // The map and its click handler outlive renders, so they read the latest
+  // pin position, typed name and callback through refs instead of closures.
+  const positionRef = useRef<[number, number]>([location.longitude, location.latitude]);
+  const locationNameRef = useRef(locationName);
+  locationNameRef.current = locationName;
+  const onLocationChangeRef = useRef(onLocationChange);
+  onLocationChangeRef.current = onLocationChange;
 
-    setPosition(coords);
-    onLocationChange({
-      latitude: normalized.lat,
-      longitude: normalized.lng,
-      name: locationName
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const instance = new maplibregl.Map({
+      container: containerRef.current,
+      style: styleUrl,
+      // Recreated on style change (e.g. theme toggle): keep the placed pin.
+      center: positionRef.current,
+      zoom: 14,
+      attributionControl: false,
     });
-  };
+    instance.addControl(new maplibregl.AttributionControl({
+      customAttribution: "Basemap © Protomaps, © OpenStreetMap contributors",
+    }));
+    instance.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+    instance.on("load", () => setMap(instance));
+    return () => {
+      instance.remove();
+      setMap(null);
+      markerRef.current = null;
+    };
+  }, [styleUrl]);
+
+  useMapContainerResize(map);
+
+  useEffect(() => {
+    if (!map) return;
+    markerRef.current = new maplibregl.Marker()
+      .setLngLat(positionRef.current)
+      .addTo(map);
+    // "click" fires for mouse and touch taps, and not at the start of a pan.
+    const handler = (e: maplibregl.MapMouseEvent) => {
+      const { lat, lng } = e.lngLat;
+      positionRef.current = [lng, lat];
+      markerRef.current?.setLngLat([lng, lat]);
+      onLocationChangeRef.current({ latitude: lat, longitude: lng, name: locationNameRef.current });
+    };
+    map.on("click", handler);
+    return () => {
+      map.off("click", handler);
+      markerRef.current?.remove();
+    };
+  }, [map]);
 
   const handleNameChange = (name: string) => {
     setLocationName(name);
     onLocationChange({
       latitude: location.latitude,
       longitude: location.longitude,
-      name: name
+      name,
     });
   };
 
@@ -75,18 +92,8 @@ export default function Map({ location, onLocationChange }: MapComponentProps) {
           onChange={(e) => handleNameChange(e.target.value)}
         />
       </div>
-      <MapContainer
-        center={position}
-        zoom={14}
-        scrollWheelZoom={true}
-        style={{ width: '500px', height: '400px' }}
-      >
-        <TileLayer
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
-        <MapMouseHandler onMouseDown={handleClick} />
-        <CustomMarker position={position} />
-      </MapContainer>
+      {/* w-full instead of a fixed 500px, which overflowed the dialog on phones */}
+      <div ref={containerRef} className="w-full h-[400px] max-h-[55vh]" />
     </div>
   );
 }
