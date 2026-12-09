@@ -6,16 +6,18 @@ import { apiKeys } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { verify } from 'jsonwebtoken';
 import { NextApiRequest, NextApiResponse } from 'next'
+import { streamFromUpstream } from '@/lib/proxyStream';
 
 export const config = {
   api: {
     bodyParser: false,
+    responseLimit: false,
   },
 }
 
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'GET') {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).json({ message: 'Method Not Allowed' })
   }
 
@@ -48,6 +50,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const version = size === "original" ? "original" : "thumbnail";
   let targetUrl = `${baseURL}/${version}?size=${size}`;
 
+  // Originals (shared photos and videos) can be large: stream them with Range
+  // support instead of buffering the whole file in memory.
+  if (version === "original") {
+    try {
+      const failed = await streamFromUpstream(req, res, targetUrl, { 'x-api-key': keyRow.secret });
+      if (failed) {
+        console.error('Error fetching original:', failed.status);
+        res.status(failed.status).json({ message: 'Failed to load asset' });
+      }
+    } catch (error) {
+      console.error('Error:', error);
+      res.status(500).json({ message: 'Internal Server Error' });
+    }
+    return;
+  }
+
   try {
     // Forward the request to the target API
     const response = await fetch(targetUrl, {
@@ -59,8 +77,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     if (!response.ok) {
-      const error = await response.json()
-      throw new Error("Error fetching thumbnail " + error.message)
+      console.error('Error fetching thumbnail:', response.status)
+      return res.status(response.status).json({ message: 'Failed to load thumbnail' })
     }
 
     // Get the image data from the response
@@ -73,7 +91,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Send the image data
     res.send(Buffer.from(imageBuffer))
   } catch (error: any) {
-    res.redirect("https://placehold.co/400")
     console.error('Error:', error)
+    res.status(500).json({ message: 'Internal Server Error' })
   }
 }
