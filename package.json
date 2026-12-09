@@ -3,9 +3,9 @@
   "version": "0.19.1",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "next build",
-    "start": "next start -p ${PORT:=3000} -H ${HOST:=0.0.0.0}",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --turbopack",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start -p ${PORT:=3000} -H ${HOST:=0.0.0.0}",
     "lint": "eslint .",
     "db:generate": "drizzle-kit generate --config=drizzle.app.config.ts",
     "db:migrate": "drizzle-kit migrate --config=drizzle.app.config.ts",
@@ -82,7 +82,7 @@
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.10",
     "@types/libsodium-wrappers-sumo": "^0.8.2",
-    "@types/node": "^20.19.43",
+    "@types/node": "^26.6.11",
     "@types/node-cron": "3.0.11",
     "@types/pg": "^8.23.1",
     "@types/react": "19.2.18",
