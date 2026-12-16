@@ -1,4 +1,4 @@
-import { SQL, and, eq, ne, gte, lte, isNull, sql } from "drizzle-orm";
+import { SQL, and, eq, ne, gte, lte, isNull, inArray, notInArray, sql } from "drizzle-orm";
 import { assets } from "@/schema/assets.schema";
 import { exif } from "@/schema";
 import { ICondition } from "@/types/workflow";
@@ -67,7 +67,7 @@ function buildSingleCondition(c: ICondition, ownerId: string): SQL | undefined {
 
     case "day_of_week":
       if (c.days && c.days.length > 0) {
-        return sql`EXTRACT(DOW FROM ${exif.dateTimeOriginal}) IN (${sql.raw(c.days.join(","))})`;
+        return inArray(sql`EXTRACT(DOW FROM ${exif.dateTimeOriginal})`, c.days);
       }
       return undefined;
 
@@ -139,10 +139,7 @@ function buildSingleCondition(c: ICondition, ownerId: string): SQL | undefined {
       if (exts.length === 0) return undefined;
       // Extension = text after the last dot; files without one never match either mode
       const extExpr = sql`lower(substring(${assets.originalFileName} from '\\.([^.]+)$'))`;
-      const list = exts.map((e: string) => `'${e.replace(/'/g, "''")}'`).join(",");
-      return c.match === "not_in"
-        ? sql`${extExpr} NOT IN (${sql.raw(list)})`
-        : sql`${extExpr} IN (${sql.raw(list)})`;
+      return c.match === "not_in" ? notInArray(extExpr, exts) : inArray(extExpr, exts);
     }
 
     case "face_count": {
@@ -185,8 +182,7 @@ function buildSingleCondition(c: ICondition, ownerId: string): SQL | undefined {
       }
 
       // contains_any (default) — asset contains at least one of these people
-      const idList = ids.map((id: string) => `'${id}'`).join(",");
-      return sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personGroupId" IN (${sql.raw(idList)}))`;
+      return sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND ${inArray(sql`af."personGroupId"`, ids)})`;
     }
 
     case "tag": {
