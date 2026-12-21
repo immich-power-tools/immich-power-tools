@@ -1,4 +1,4 @@
-// Лица конкретного человека (для страницы Review Faces).
+// Faces of a given person (for the Review Faces page).
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { assetFaces } from "@/schema";

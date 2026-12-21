@@ -1,4 +1,4 @@
-// Отцепить лицо: создать нового пустого человека и перенести лицо в него.
+// Detach a face: create a new empty person and move the face to it.
 import { ENV } from "@/config/environment";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { getUserHeaders } from "@/helpers/user.helper";
@@ -20,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!pr.ok) throw new Error(`create person failed (${pr.status})`);
     const newPerson = await pr.json();
 
-    // /faces/{personId}, тело { id: faceId } — переназначает лицо этому человеку
+    // PUT /faces/{personId} with body { id: faceId } reassigns the face to that person
     const rr = await fetch(`${ENV.IMMICH_URL}/api/faces/${newPerson.id}`, {
       method: "PUT",
       headers,

@@ -1,4 +1,4 @@
-// Вернуть лицо человеку (отмена отцепления).
+// Re-attach a face to a person (undo a detach).
 import { ENV } from "@/config/environment";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { getUserHeaders } from "@/helpers/user.helper";

@@ -1,4 +1,4 @@
-// Вырезка лица из превью ассета (sharp), для страницы Review Faces.
+// Crop a face from the asset preview (sharp), for the Review Faces page.
 import { db } from "@/config/db";
 import { ENV } from "@/config/environment";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
