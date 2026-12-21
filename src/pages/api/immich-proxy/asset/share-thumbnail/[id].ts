@@ -7,6 +7,9 @@ import { and, eq } from 'drizzle-orm';
 import { verify } from 'jsonwebtoken';
 import { NextApiRequest, NextApiResponse } from 'next'
 import { streamFromUpstream } from '@/lib/proxyStream';
+import { areAssetsInShare, isPersonInShare, isUuid, verifyShareToken, DecodedShareLink } from '@/handlers/serverUtils/shareLink.utils';
+
+const SIZES = ["thumbnail", "preview", "original", "video"];
 
 export const config = {
   api: {
@@ -26,13 +29,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(401).json({ message: 'Unauthorized' })
   }
 
-  let userId: string;
+  if (!isUuid(id) || (size !== undefined && !SIZES.includes(size as string))) {
+    return res.status(400).json({ message: 'Invalid request' })
+  }
+
+  let share: DecodedShareLink;
   try {
     const previewDecoded = verify(token as string, ENV.JWT_SECRET) as { token: string };
-    const mainDecoded = verify(previewDecoded.token, ENV.JWT_SECRET) as { userId: string };
-    userId = mainDecoded.userId;
+    share = verifyShareToken(previewDecoded.token);
   } catch (error) {
     return res.status(401).json({ message: 'Token is invalid' })
+  }
+  const userId = share.userId;
+
+  const isPeople = p === "true";
+  const inShare = isPeople ? await isPersonInShare(share, id) : await areAssetsInShare(share, [id]);
+  if (!inShare) {
+    return res.status(404).json({ message: 'Not found' })
   }
 
   const [keyRow] = await appDb
@@ -45,10 +58,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ message: 'Share key not configured. Please set up sharing in Power Tools.' });
   }
 
-  const resource = p === "true" ? "people" : "assets";
+  const resource = isPeople ? "people" : "assets";
   const baseURL = `${ENV.IMMICH_URL}/api/${resource}/${id}`;
   const version = size === "original" ? "original" : "thumbnail";
-  let targetUrl = `${baseURL}/${version}?size=${size}`;
+  let targetUrl = `${baseURL}/${version}?size=${encodeURIComponent((size as string) ?? "")}`;
 
   // Originals (shared photos and videos) can be large: stream them with Range
   // support instead of buffering the whole file in memory.
