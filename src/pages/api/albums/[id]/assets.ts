@@ -8,6 +8,7 @@ import { assets } from "@/schema/assets.schema";
 import { albumsAssetsAssets } from "@/schema/albumAssetsAssets.schema";
 import { assetFaces, exif, person } from "@/schema";
 import { isFlipped } from "@/helpers/asset.helper";
+import { albumUsers } from "@/schema/albumUsers.schema";
 import { ASSET_VIDEO_PATH } from "@/config/routes";
 
 export default async function handler(
@@ -26,6 +27,16 @@ export default async function handler(
 
   if (!id) {
     return res.status(400).json({ error: "Album id is required" });
+  }
+
+  // Only the album's owner and the users it is shared with may list it.
+  const [membership] = await db
+    .select({ albumId: albumUsers.albumId })
+    .from(albumUsers)
+    .where(and(eq(albumUsers.albumId, id), eq(albumUsers.userId, currentUser.id)))
+    .limit(1);
+  if (!membership) {
+    return res.status(404).json({ error: "Album not found" });
   }
   const dbAssets = await db.selectDistinctOn([assets.id], {
     id: assets.id,

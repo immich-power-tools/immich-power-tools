@@ -38,8 +38,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (cronSchedule !== undefined) updates.cronSchedule = cronSchedule;
     if (viewport !== undefined) updates.viewport = viewport;
 
-    await appDb.update(workflows).set(updates).where(and(eq(workflows.id, id), eq(workflows.ownerId, currentUser.id)));
-    const [updated] = await appDb.select().from(workflows).where(eq(workflows.id, id));
+    const ownWorkflow = and(eq(workflows.id, id), eq(workflows.ownerId, currentUser.id));
+    const [existing] = await appDb.select({ id: workflows.id }).from(workflows).where(ownWorkflow);
+    if (!existing) return res.status(404).json({ message: "Workflow not found" });
+
+    if (Object.keys(updates).length > 0) {
+      await appDb.update(workflows).set(updates).where(ownWorkflow);
+    }
+    const [updated] = await appDb.select().from(workflows).where(ownWorkflow);
 
     // Re-register or unregister cron schedule
     if (enabled !== undefined || cronSchedule !== undefined) {
@@ -55,9 +61,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (req.method === "DELETE") {
+    const deleted = await appDb
+      .delete(workflows)
+      .where(and(eq(workflows.id, id), eq(workflows.ownerId, currentUser.id)))
+      .returning({ id: workflows.id });
+    if (deleted.length === 0) return res.status(404).json({ message: "Workflow not found" });
+
     const { unregisterWorkflow } = await import("@/lib/workflow/scheduler");
     unregisterWorkflow(id);
-    await appDb.delete(workflows).where(and(eq(workflows.id, id), eq(workflows.ownerId, currentUser.id)));
     return res.status(204).end();
   }
 

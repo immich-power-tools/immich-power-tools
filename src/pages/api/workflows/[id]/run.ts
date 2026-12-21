@@ -1,8 +1,8 @@
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { executeWorkflow } from "@/lib/workflow/engine";
 import { appDb } from "@/db";
-import { workflowRuns } from "@/db/schema/workflows.schema";
-import { eq } from "drizzle-orm";
+import { workflowRuns, workflows } from "@/db/schema/workflows.schema";
+import { and, eq } from "drizzle-orm";
 import { NextApiRequest, NextApiResponse } from "next";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -12,6 +12,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!currentUser) return res.status(401).json({ message: "Unauthorized" });
 
   const { id } = req.query as { id: string };
+
+  const [workflow] = await appDb
+    .select({ id: workflows.id })
+    .from(workflows)
+    .where(and(eq(workflows.id, id), eq(workflows.ownerId, currentUser.id)));
+  if (!workflow) return res.status(404).json({ message: "Workflow not found" });
 
   const { mode } = req.body || {};
   const trigger = mode === "debug" ? "debug" : "manual";
