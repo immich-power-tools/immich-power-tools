@@ -1,21 +1,17 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
-import { assetFaces, assets, exif, person } from "@/schema";
+import { assetFaces, person } from "@/schema";
 import {
   and,
   asc,
-  count,
+  countDistinct,
   desc,
   eq,
-  gte,
   ilike,
-  isNotNull,
   isNull,
   lte,
   ne,
-  sql,
-  sum,
 } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -31,6 +27,7 @@ interface IQuery {
   query: string;
   visibility: "all" | "visible" | "hidden";
 }
+
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse
@@ -48,53 +45,99 @@ export default async function handler(
     } = req.query as any as IQuery;
 
     const currentUser = await getCurrentUser(req);
-
     const maximumAssetCount = !maxValue || maxValue <= 0 ? 1000000 : maxValue;
+    // query params arrive as strings; coerce to numbers so limit/offset apply
+    // (drizzle silently returns every row from the offset otherwise).
+    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
+    const perPageNum = Math.max(1, parseInt(String(perPage), 10) || 60);
+
+    // Immich v4: people are shared within a cluster group; faces link to a
+    // person by personGroupId, and a person can span assets owned by several
+    // users. Count faces by personGroupId (matching Immich's own statistics)
+    // and keep face filters in the JOIN condition so that people are never
+    // dropped. Previously the asset filters sat in the WHERE clause of a
+    // leftJoin, turning it into an inner join and dropping every person whose
+    // faces live only on external-library or other users' assets.
+    const assetCount = countDistinct(assetFaces.assetId);
 
     const whereClause = and(
-      isNull(assets.duplicateId),
-      eq(assets.visibility, "timeline"),
-      eq(assets.status, "active"),
-      eq(assets.ownerId, currentUser.id),
       eq(person.ownerId, currentUser.id),
-      type === "all" ? undefined : (type === "nameless" ? eq(person.name, "") : ne(person.name, "")),
+      type === "all"
+        ? undefined
+        : type === "nameless"
+          ? eq(person.name, "")
+          : ne(person.name, ""),
       query && query.length > 0 ? ilike(person.name, `%${query}%`) : undefined,
-      visibility === "visible" ? eq(person.isHidden, false) : visibility === "hidden" ? eq(person.isHidden, true) : undefined
+      visibility === "visible"
+        ? eq(person.isHidden, false)
+        : visibility === "hidden"
+          ? eq(person.isHidden, true)
+          : undefined
     );
 
-    let dbQuery = db
+    const baseQuery = db
       .select({
         id: person.personGroupId,
         name: person.name,
         birthDate: person.birthDate,
         isHidden: person.isHidden,
         updatedAt: person.updatedAt,
-        assetCount: count(assetFaces.id),
+        assetCount,
       })
       .from(person)
-      .leftJoin(assetFaces, eq(assetFaces.personGroupId, person.personGroupId))
-      .leftJoin(assets, eq(assets.id, assetFaces.assetId))
+      .leftJoin(
+        assetFaces,
+        and(
+          eq(assetFaces.personGroupId, person.personGroupId),
+          isNull(assetFaces.deletedAt),
+          eq(assetFaces.isVisible, true)
+        )
+      )
       .where(whereClause)
-      .having(lte(count(assetFaces.id), maximumAssetCount))
+      .having(lte(assetCount, maximumAssetCount))
       .groupBy(person.ownerId, person.personGroupId);
 
-    let sortedQuery;
-    if (sort === "assetCount") {
-      sortedQuery = dbQuery.orderBy(
-        sortOrder === "asc"
-          ? asc(count(assetFaces.id))
-          : desc(count(assetFaces.id))
-      );
-    } else if (sort === "updatedAt") {
-      sortedQuery = dbQuery.orderBy(
-        sortOrder === "asc" ? asc(person.updatedAt) : desc(person.updatedAt)
-      );
-    }
-    const people = await dbQuery.limit(perPage).offset((page - 1) * perPage);
+    const orderBy =
+      sort === "updatedAt"
+        ? sortOrder === "asc"
+          ? asc(person.updatedAt)
+          : desc(person.updatedAt)
+        : sortOrder === "asc"
+          ? asc(assetCount)
+          : desc(assetCount);
+
+    const people = await baseQuery
+      .orderBy(orderBy)
+      .limit(perPageNum)
+      .offset((pageNum - 1) * perPageNum);
+
+    // Total count (for pagination) via a separate grouped query.
+    const totalRows = await db
+      .select({ pg: person.personGroupId })
+      .from(person)
+      .where(
+        and(
+          eq(person.ownerId, currentUser.id),
+          type === "all"
+            ? undefined
+            : type === "nameless"
+              ? eq(person.name, "")
+              : ne(person.name, ""),
+          query && query.length > 0
+            ? ilike(person.name, `%${query}%`)
+            : undefined,
+          visibility === "visible"
+            ? eq(person.isHidden, false)
+            : visibility === "hidden"
+              ? eq(person.isHidden, true)
+              : undefined
+        )
+      )
+      .groupBy(person.personGroupId);
 
     return res.status(200).json({
       people,
-      total: 10,
+      total: totalRows.length,
     });
   } catch (error: any) {
     res.status(500).json({
