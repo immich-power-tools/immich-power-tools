@@ -1,13 +1,15 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
-import { assetFaces, person } from "@/schema";
+import { assetFaces, assets, person } from "@/schema";
 import {
   and,
   asc,
+  count,
   countDistinct,
   desc,
   eq,
+  gt,
   ilike,
   isNull,
   lte,
@@ -54,11 +56,10 @@ export default async function handler(
     // Immich v4: people are shared within a cluster group; faces link to a
     // person by personGroupId, and a person can span assets owned by several
     // users. Count faces by personGroupId (matching Immich's own statistics)
-    // and keep face filters in the JOIN condition so that people are never
-    // dropped. Previously the asset filters sat in the WHERE clause of a
-    // leftJoin, turning it into an inner join and dropping every person whose
-    // faces live only on external-library or other users' assets.
-    const assetCount = countDistinct(assetFaces.assetId);
+    // whoever owns the asset, external libraries included. Deleted assets
+    // (trash, offline or excluded files) don't count, and people left with no
+    // other photos are not listed, like in the Immich app.
+    const assetCount = countDistinct(assets.id);
 
     const whereClause = and(
       eq(person.ownerId, currentUser.id),
@@ -93,8 +94,12 @@ export default async function handler(
           eq(assetFaces.isVisible, true)
         )
       )
+      .leftJoin(
+        assets,
+        and(eq(assets.id, assetFaces.assetId), isNull(assets.deletedAt))
+      )
       .where(whereClause)
-      .having(lte(assetCount, maximumAssetCount))
+      .having(and(gt(assetCount, 0), lte(assetCount, maximumAssetCount)))
       .groupBy(person.ownerId, person.personGroupId);
 
     const orderBy =
@@ -111,33 +116,31 @@ export default async function handler(
       .limit(perPageNum)
       .offset((pageNum - 1) * perPageNum);
 
-    // Total count (for pagination) via a separate grouped query.
-    const totalRows = await db
-      .select({ pg: person.personGroupId })
+    // Total count (for pagination): same filters, without limit/offset.
+    const matching = db
+      .select({ id: person.personGroupId })
       .from(person)
-      .where(
+      .leftJoin(
+        assetFaces,
         and(
-          eq(person.ownerId, currentUser.id),
-          type === "all"
-            ? undefined
-            : type === "nameless"
-              ? eq(person.name, "")
-              : ne(person.name, ""),
-          query && query.length > 0
-            ? ilike(person.name, `%${query}%`)
-            : undefined,
-          visibility === "visible"
-            ? eq(person.isHidden, false)
-            : visibility === "hidden"
-              ? eq(person.isHidden, true)
-              : undefined
+          eq(assetFaces.personGroupId, person.personGroupId),
+          isNull(assetFaces.deletedAt),
+          eq(assetFaces.isVisible, true)
         )
       )
-      .groupBy(person.personGroupId);
+      .leftJoin(
+        assets,
+        and(eq(assets.id, assetFaces.assetId), isNull(assets.deletedAt))
+      )
+      .where(whereClause)
+      .having(and(gt(assetCount, 0), lte(assetCount, maximumAssetCount)))
+      .groupBy(person.ownerId, person.personGroupId)
+      .as("matching");
+    const [{ total }] = await db.select({ total: count() }).from(matching);
 
     return res.status(200).json({
       people,
-      total: totalRows.length,
+      total,
     });
   } catch (error: any) {
     res.status(500).json({

@@ -1,7 +1,7 @@
 // Faces of a given person (for the Review Faces page).
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
-import { assetFaces } from "@/schema";
+import { assetFaces, assets } from "@/schema";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -24,6 +24,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         ih: assetFaces.imageHeight,
       })
       .from(assetFaces)
+      // Skip faces on deleted assets (trash, offline or excluded files)
+      .innerJoin(
+        assets,
+        and(eq(assets.id, assetFaces.assetId), isNull(assets.deletedAt))
+      )
       .where(
         and(
           eq(assetFaces.personGroupId, id),
