@@ -1,7 +1,4 @@
-// pages/api/proxy.js
-
 import { db } from "@/config/db";
-import { ENV } from "@/config/environment";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { NextApiRequest, NextApiResponse } from "next";
 
@@ -26,7 +23,11 @@ export default async function handler(
 
     const user = await getCurrentUser(req);
     
-    if (user) return res.status(200).json(user);
+    if (user) {
+      // The session token lives in an HttpOnly cookie: never hand it to page scripts.
+      const { accessToken: _accessToken, ...publicUser } = user;
+      return res.status(200).json(publicUser);
+    }
 
     return res.status(403).json({ message: "Forbidden" });
     

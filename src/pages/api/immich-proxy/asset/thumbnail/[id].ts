@@ -20,7 +20,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const targetUrl = `${ENV.IMMICH_URL}/api/assets/${id}/thumbnail?size=${size || 'thumbnail'}`;
 
   const user = await getCurrentUser(req);
-  
   if (!user) {
     return res.status(403).json({ message: 'Unauthorized' })
   }
@@ -44,6 +43,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Set the appropriate headers for the image response
     res.setHeader('Content-Type', response.headers.get('Content-Type') || 'image/png')
     res.setHeader('Content-Length', imageBuffer.byteLength)
+    // A given asset id + size renders the same pixels for practical purposes
+    // (thumbnails only change on a manual regenerate) — let browsers keep it
+    // a week instead of refetching on every page visit.
+    res.setHeader('Cache-Control', 'private, max-age=604800')
 
     // Send the image data
     res.send(Buffer.from(imageBuffer))

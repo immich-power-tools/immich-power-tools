@@ -1,55 +1,48 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
-import { db } from "@/config/db";
-import { IPotentialAlbumsDatesResponse } from "@/handlers/api/album.handler";
+// Groups orphan assets for the Potential Albums list panel, either by single
+// day (default) or by trip (`?groupBy=trip`, consecutive away days) — see
+// src/helpers/potentialAlbumsGrouping.helper.ts for the two implementations.
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { parseDate } from "@/helpers/date.helper";
-import { sql } from "drizzle-orm";
+import { fetchDayGroups, fetchTripGroups } from "@/helpers/potentialAlbumsGrouping.helper";
 import type { NextApiRequest, NextApiResponse } from "next";
-
-const SELECT_ORPHAN_PHOTOS = (ownerId: string) => sql`
-SELECT 
-    DATE(e."dateTimeOriginal") AS "date",
-    COUNT(a."id") AS "asset_count"
-FROM 
-    "assets" a
-LEFT JOIN 
-    "albums_assets_assets" aaa ON a."id" = aaa."assetsId"
-LEFT JOIN
-    "exif" e ON a."id" = e."assetId"
-WHERE 
-    aaa."albumsId" IS NULL
-    AND a."ownerId" = ${ownerId}
-    AND a."isVisible" = true
-    AND e."dateTimeOriginal" IS NOT NULL
-GROUP BY
-    DATE(e."dateTimeOriginal")
-ORDER BY 
-    "asset_count" DESC;
-`;
 
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse
 ) {
   try {
-    const { sortBy = "date", sortOrder = "desc" } = req.query;
-    const currentUser = await getCurrentUser(req)
-    const data = await db.execute(SELECT_ORPHAN_PHOTOS(currentUser.id)) as any;
-    const rows = data.rows as IPotentialAlbumsDatesResponse[];
-  
+    const currentUser = await getCurrentUser(req);
+    if (!currentUser) return res.status(401).json({ message: "Unauthorized" });
+
+    const { groupBy = "day" } = req.query as { groupBy?: string };
+
+    if (groupBy === "trip") {
+      const { homeRadiusKm, minTripDays, gapTolerance } = req.query as Record<string, string | undefined>;
+      const result = await fetchTripGroups(currentUser.id, {
+        homeRadiusKm: homeRadiusKm !== undefined ? Number(homeRadiusKm) : undefined,
+        minTripDays: minTripDays !== undefined ? Number(minTripDays) : undefined,
+        gapTolerance: gapTolerance !== undefined ? Number(gapTolerance) : undefined,
+      });
+      return res.status(200).json(result);
+    }
+
+    const { sortBy = "date", sortOrder = "desc", minAssets = 1 } = req.query as any;
+    const rows = await fetchDayGroups(currentUser.id);
+
+    const filteredRows = rows.filter((row) => Number(row.asset_count) >= Number(minAssets));
     if (sortBy === "date") {
-      rows.sort((a, b) => {
-        const aDate = parseDate(a.date, "yyyy-MM-dd");
-        const bDate = parseDate(b.date, "yyyy-MM-dd");
+      filteredRows.sort((a, b) => {
+        const aDate = parseDate(a.date as string, "yyyy-MM-dd");
+        const bDate = parseDate(b.date as string, "yyyy-MM-dd");
         return sortOrder === "asc" ? aDate.getTime() - bDate.getTime() : bDate.getTime() - aDate.getTime();
       });
     } else if (sortBy === "asset_count") {
-      rows.sort((a, b) => {
-        return sortOrder === "asc" ? a.asset_count - b.asset_count : b.asset_count - a.asset_count;
-      });
+      filteredRows.sort((a, b) => sortOrder === "asc" ? a.asset_count - b.asset_count : b.asset_count - a.asset_count);
     }
-    return res.status(200).json(rows);
+    return res.status(200).json(filteredRows);
   } catch (error: any) {
+    console.error(error);
     res.status(500).json({
       error: error?.message,
     });

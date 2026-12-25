@@ -13,6 +13,8 @@ export interface IPersonListFilters {
   sort?: ISortField;
   sortOrder?: "asc" | "desc";
   type?: string;
+  query?: string;
+  visibility?: "all" | "visible" | "hidden";
 }
 export const listPeople = (filters: IPersonListFilters): Promise<IPeopleListResponse> => {
   return API.get(LIST_PEOPLE_PATH, filters).then((response) => {
@@ -39,6 +41,12 @@ export const mergePerson = (id: string, targetIds: string[]) => {
   return API.post(MERGE_PERSON_PATH(id), { ids: targetIds })
 }
 
-export const listSimilarFaces = (id: string) => {
-  return API.get(SIMILAR_FACES_PATH(id)).then((response) => response.map((person: any) => cleanUpPerson(person, true)));
+interface IListSimilarFacesParams {
+  threshold: number;
+  name: "nameless" | "tagged";
+}
+export const listSimilarFaces = (id: string, params: IListSimilarFacesParams) => {
+  const { threshold, name } = params;
+  return API.get(SIMILAR_FACES_PATH(id), { threshold: threshold, name: name })
+    .then((response) => response.map((person: any) => cleanUpPerson(person, true)));
 }

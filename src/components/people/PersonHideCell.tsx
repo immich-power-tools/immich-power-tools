@@ -1,11 +1,7 @@
 import { IPerson } from "@/types/person";
 import React, { useState } from "react";
-import { DatePicker } from "../ui/datepicker";
 import { updatePerson } from "@/handlers/api/people.handler";
-import { formatDate } from "@/helpers/date.helper";
-import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
-import { Label } from "../ui/label";
+import { toast } from "sonner";
 
 interface IProps {
   person: IPerson;
@@ -27,8 +23,11 @@ export default function PersonHideCell({ person, onUpdate }: IProps) {
           ...person,
           isHidden: hidden,
         })
+        toast.success(hidden ? "Person hidden" : "Person unhidden");
       })
-      .catch(() => {})
+      .catch(() => {
+        toast.error(hidden ? "Failed to hide person" : "Failed to unhide person");
+      })
       .finally(() => {
         setLoading(false);
       });

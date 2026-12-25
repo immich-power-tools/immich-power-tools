@@ -1,126 +1,211 @@
-import AlbumCreateDialog from "@/components/albums/AlbumCreateDialog";
 import AlbumSelectorDialog from "@/components/albums/AlbumSelectorDialog";
 import PotentialAlbumsAssets from "@/components/albums/potential-albums/PotentialAlbumsAssets";
 import PotentialAlbumsDates from "@/components/albums/potential-albums/PotentialAlbumsDates";
-import AssetsOptions from "@/components/assets/assets-options/AssetsOptions";
+import PotentialTrips from "@/components/albums/potential-albums/PotentialTrips";
+import AssetOffsetDialog from "@/components/assets/assets-options/AssetOffsetDialog";
 import PageLayout from "@/components/layouts/PageLayout";
+import FloatingBar from "@/components/shared/FloatingBar";
 import Header from "@/components/shared/Header";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
 import { useCurrentUser } from "@/contexts/CurrentUserContext";
-import PotentialAlbumContext, {
-  IPotentialAlbumConfig,
-} from "@/contexts/PotentialAlbumContext";
-import { addAssetToAlbum, createAlbum } from "@/handlers/api/album.handler";
+import PhotoSelectionContext, { IPhotoSelectionContext } from "@/contexts/PhotoSelectionContext";
+import { addAssetToAlbum, createAlbum, IPotentialTrip } from "@/handlers/api/album.handler";
+import { deleteAssets } from "@/handlers/api/asset.handler";
 import { IAlbum, IAlbumCreate } from "@/types/album";
 import { useRouter } from "next/router";
 import React, { useMemo } from "react";
 
 export default function PotentialAlbums() {
-  const { toast } = useToast();
   const { id } = useCurrentUser();
 
   const { query } = useRouter();
-  const { startDate } = query as { startDate: string };
-  const [config, setConfig] = React.useState<IPotentialAlbumConfig>({
-    startDate: startDate || undefined,
+  const { startDate, endDate } = query as { startDate?: string; endDate?: string };
+
+  const [contextState, setContextState] = React.useState<IPhotoSelectionContext>({
     selectedIds: [],
     assets: [],
+    config: {
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      minAssets: 1,
+    },
+    updateContext: (newConfig: Partial<IPhotoSelectionContext>) => {
+      setContextState(prevState => ({
+        ...prevState,
+        ...newConfig,
+        config: newConfig.config ? { ...prevState.config, ...newConfig.config } : prevState.config
+      }));
+    }
   });
 
-  const selectedAssets = useMemo(() => config.assets.filter((a) => config.selectedIds.includes(a.id)), [config.assets, config.selectedIds]) ;
+  const selectedAssets = useMemo(() => contextState.assets.filter((a) => contextState.selectedIds.includes(a.id)), [contextState.assets, contextState.selectedIds]);
+
+  const updateContext = contextState.updateContext;
 
   const handleSelect = (album: IAlbum) => {
-    return addAssetToAlbum(album.id, config.selectedIds)
+    return addAssetToAlbum(album.id, contextState.selectedIds)
       .then(() => {
-        setConfig({ ...config, selectedIds: [] });
-        setConfig({
-          ...config,
-          assets: config.assets.filter(
-            (asset) => !config.selectedIds.includes(asset.id)
-          ),
-          selectedIds: [],
-        });
+        const newAssets = contextState.assets.filter(
+          (asset) => !contextState.selectedIds.includes(asset.id)
+        );
+        updateContext({ selectedIds: [], assets: newAssets });
       })
       .then(() => {
-        toast({
-          title: `Assets added to ${album.albumName}`,
-          description: `${config.selectedIds.length} assets added to album`,
-        });
+        toast.success(`Assets added to ${album.albumName}`, { description: `${contextState.selectedIds.length} assets added to album` });
       })
       .catch(() => {
-        toast({
-          title: "Error",
-          description: "Failed to add assets album",
-          variant: "destructive",
-        });
+        toast.error("Failed to add assets album");
       });
   };
 
   const handleCreate = (formData: IAlbumCreate) => {
     return createAlbum({
       ...formData,
-      assetIds: config.selectedIds,
-      albumUsers: [{
-        role: "editor",
-        userId: id,
-      }]
+      assetIds: contextState.selectedIds,
+    }).then(() => {
+      toast.success("Album created");
+      const newAssets = contextState.assets.filter(a => !contextState.selectedIds.includes(a.id));
+      updateContext({ selectedIds: [], assets: newAssets });
+    }).catch(() => {
+      toast.error("Failed to create album");
     })
   }
 
+  const handleDelete = () => {
+    return deleteAssets(contextState.selectedIds)
+      .then(() => {
+        const newAssets = contextState.assets.filter(a => !contextState.selectedIds.includes(a.id));
+        updateContext({ selectedIds: [], assets: newAssets });
+      })
+      .then(() => {
+        toast.success("Assets deleted");
+      })
+      .catch(() => {
+        toast.error("Failed to delete assets");
+      });
+  }
+
+  const handleOffsetComplete = () => {
+    updateContext({
+      selectedIds: [],
+    });
+  }
+
   return (
-    <PageLayout className="!p-0 !mb-0">
+    <PageLayout className="!p-0 !mb-0 relative pb-20">
       <Header
         leftComponent="Potential Albums"
-        rightComponent={
-          <>
-            <Badge variant={"outline"}>
-              {config.selectedIds.length} Selected
-            </Badge>
-            {config.selectedIds.length && config.selectedIds.length === config.assets.length ? (
-              <Button
-                variant={"outline"}
-                onClick={() =>
-                  setConfig({
-                    ...config,
-                    selectedIds: [],
-                  })
+        rightComponent={(
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="Minimum Assets Count"
+              type="number"
+              defaultValue={contextState.config.minAssets}
+              onChange={(e) => {
+                if (e.target.value) {
+                  const newMinAssets = parseInt(e.target.value);
+                  if (!isNaN(newMinAssets)) {
+                    updateContext({ config: { ...contextState.config, minAssets: newMinAssets } });
+                  }
                 }
-              >
-                Unselect all
-              </Button>
-            ) : (
-              <Button
-                variant={"outline"}
-                onClick={() =>
-                  setConfig({
-                    ...config,
-                    selectedIds: config.assets.map((a) => a.id),
-                  })
-                }
-              >
-                Select all
-              </Button>
-            )}
-            <AlbumSelectorDialog onSelected={handleSelect} />
-            <AlbumCreateDialog onSubmit={handleCreate} assetIds={config.assets.map((a) => a.id)} />
-            <AssetsOptions assets={selectedAssets} onAdd={() => { }} />
-          </>
-        }
+              }}
+            />
+          </div>
+        )}
       />
-      <PotentialAlbumContext.Provider
+      <PhotoSelectionContext.Provider
         value={{
-          ...config,
-          updateContext: (newConfig: Partial<IPotentialAlbumConfig>) =>
-            setConfig({ ...config, ...newConfig }),
+          ...contextState,
+          updateContext: updateContext,
         }}
       >
         <div className="flex divide-y">
-          <PotentialAlbumsDates />
+          <Tabs defaultValue={endDate ? "trips" : "days"} className="min-w-[280px] max-w-[340px] border-r">
+            <TabsList className="w-full grid grid-cols-2 rounded-none">
+              <TabsTrigger value="days">Days</TabsTrigger>
+              <TabsTrigger value="trips">Trips</TabsTrigger>
+            </TabsList>
+            <TabsContent value="days" className="m-0">
+              <PotentialAlbumsDates />
+            </TabsContent>
+            <TabsContent value="trips" className="m-0">
+              <PotentialTrips
+                onSelectTrip={(trip: IPotentialTrip) =>
+                  updateContext({
+                    config: {
+                      ...contextState.config,
+                      startDate: trip.startDate,
+                      endDate: trip.endDate,
+                      tripCity: trip.cityName,
+                      suggestedAlbumName: trip.suggestedName,
+                    },
+                  })
+                }
+              />
+            </TabsContent>
+          </Tabs>
           <PotentialAlbumsAssets />
         </div>
-      </PotentialAlbumContext.Provider>
+        {selectedAssets.length > 0 &&
+          <FloatingBar>
+            <div className="flex items-center gap-2 justify-between w-full">
+              <p className="text-sm text-muted-foreground">
+                {contextState.selectedIds.length} Selected
+              </p>
+              <div className="flex items-center gap-2">
+                {contextState.selectedIds.length === contextState.assets.length ? (
+                  <Button
+                    variant={"outline"}
+                    size={"sm"}
+                    onClick={() =>
+                      updateContext({
+                        selectedIds: [],
+                      })
+                    }
+                  >
+                    Unselect all
+                  </Button>
+                ) : (
+                  <Button
+                    variant={"outline"}
+                    size={"sm"}
+                    onClick={() =>
+                      updateContext({
+                        selectedIds: contextState.assets.map((a) => a.id),
+                      })
+                    }
+                  >
+                    Select all
+                  </Button>
+                )}
+                <AlbumSelectorDialog
+                  onSelected={handleSelect}
+                  onSubmit={handleCreate}
+                  defaultName={contextState.config.suggestedAlbumName}
+                />
+                <AssetOffsetDialog assets={selectedAssets} onComplete={handleOffsetComplete} />
+                <div className="h-[10px] w-[1px] bg-zinc-500 dark:bg-zinc-600"></div>
+
+                <AlertDialog
+                  title="Delete the selected assets?"
+                  description="This action will delete the selected assets and cannot be undone."
+                  onConfirm={handleDelete}
+                  disabled={contextState.selectedIds.length === 0}
+                >
+                  <Button variant={"destructive"} size={"sm"} disabled={contextState.selectedIds.length === 0}>
+                    Delete
+                  </Button>
+                </AlertDialog>
+              </div>
+            </div>
+          </FloatingBar>
+        }
+      </PhotoSelectionContext.Provider>
     </PageLayout>
   );
 }

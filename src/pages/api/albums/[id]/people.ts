@@ -4,12 +4,11 @@ import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { NextApiResponse } from "next";
 import { albums } from "@/schema/albums.schema";
-import { count, desc, eq, min, max, sql, and, asc, isNotNull } from "drizzle-orm";
+import { count, desc, eq, and, isNotNull } from "drizzle-orm";
 import { assets } from "@/schema/assets.schema";
 import { albumsAssetsAssets } from "@/schema/albumAssetsAssets.schema";
-import { users } from "@/schema/users.schema";
-import { assetFaces, exif, person } from "@/schema";
-import { IAlbum } from "@/types/album";
+import { albumUsers } from "@/schema/albumUsers.schema";
+import { assetFaces, person } from "@/schema";
 
 export default async function handler(
   req: NextApiRequest,
@@ -22,19 +21,20 @@ export default async function handler(
   const { id } = req.query as { id: string };
 
   const dbAlbumPeople = await db.select({
-    id: person.id,
+    id: person.personGroupId,
     name: person.name,
     thumbnailAssetId: person.faceAssetId,
     numberOfPhotos: count(assets.id), 
   })
     .from(albums)
-    .leftJoin(albumsAssetsAssets, eq(albums.id, albumsAssetsAssets.albumsId))
-    .leftJoin(assets, eq(albumsAssetsAssets.assetsId, assets.id))
+    .innerJoin(albumUsers, and(eq(albums.id, albumUsers.albumId), eq(albumUsers.role, "owner")))
+    .leftJoin(albumsAssetsAssets, eq(albums.id, albumsAssetsAssets.albumId))
+    .leftJoin(assets, eq(albumsAssetsAssets.assetId, assets.id))
     .leftJoin(assetFaces, eq(assets.id, assetFaces.assetId))
-    .leftJoin(person, and(eq(assetFaces.personId, person.id), eq(person.isHidden, false)))
-    .where(and(eq(albums.ownerId, currentUser.id), eq(albums.id, id), isNotNull(person.id)))
+    .leftJoin(person, and(eq(assetFaces.personGroupId, person.personGroupId),eq(person.ownerId, currentUser.id), eq(person.isHidden, false)))
+    .where(and(eq(albumUsers.userId, currentUser.id), eq(albums.id, id), isNotNull(person.personGroupId)))
     .orderBy(desc(person.name))
-    .groupBy(person.id);  
+    .groupBy(person.ownerId, person.personGroupId);  
 
   res.status(200).json(dbAlbumPeople);
 }

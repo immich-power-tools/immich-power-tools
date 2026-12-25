@@ -2,12 +2,9 @@ import PageLayout from '@/components/layouts/PageLayout';
 import PersonAlbumList from '@/components/people/info/PersonAlbumList';
 import PersonCityList from '@/components/people/info/PersonCityList';
 import Header from '@/components/shared/Header';
-import { Button } from '@/components/ui/button';
 import Loader from '@/components/ui/loader';
-import { ASSET_THUMBNAIL_PATH, PERSON_THUBNAIL_PATH } from '@/config/routes';
-import { useConfig } from '@/contexts/ConfigContext';
+import { PERSON_THUBNAIL_PATH } from '@/config/routes';
 import { getPersonInfo } from '@/handlers/api/person.handler';
-import { IAlbum } from '@/types/album';
 import { IPerson } from '@/types/person'
 import { GalleryThumbnails,  MapPin, Plus } from 'lucide-react';
 import Image from 'next/image';
@@ -98,7 +95,7 @@ export default function PersonPage() {
         }
       />
       <div className="flex divide-y">
-        <div className="overflow-y-auto sticky top-0 min-w-[200px] py-4 max-h-[calc(100vh-60px)] min-h-[calc(100vh-60px)]  dark:bg-zinc-900 bg-gray-200 flex flex-col gap-2 px-2">
+        <div className="overflow-y-auto sticky top-0 min-w-[200px] py-2 max-h-[calc(100vh-60px)] min-h-[calc(100vh-60px)]  dark:bg-zinc-900 bg-gray-200 flex flex-col gap-2 px-2">
           <ul className="flex flex-col gap-1">
             <li>
               <Link href={{

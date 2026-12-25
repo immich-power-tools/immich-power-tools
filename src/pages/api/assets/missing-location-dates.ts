@@ -1,5 +1,3 @@
-// Next.js API route support: https://nextjs.org/docs/api-routes/introduction
-import { CHART_COLORS } from "@/config/constants/chart.constant";
 import { db } from "@/config/db";
 import { IMissingLocationDatesResponse } from "@/handlers/api/asset.handler";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
@@ -23,7 +21,8 @@ export default async function handler(
     const rows = await db
       .select({
         asset_count: desc(count(assets.id)),
-        date: sql`DATE(${exif.dateTimeOriginal})`,
+        label: sql`DATE(${exif.dateTimeOriginal})`,
+        value: sql`DATE(${exif.dateTimeOriginal})`,
       })
       .from(assets)
       .leftJoin(exif, eq(exif.assetId, assets.id))
@@ -31,17 +30,18 @@ export default async function handler(
         isNull(exif.latitude),
         isNotNull(assets.createdAt),
         isNotNull(exif.dateTimeOriginal),
-        eq(assets.type, "VIDEO"),
         eq(assets.ownerId, currentUser.id),
-        eq(assets.isVisible, true),
+        eq(assets.visibility, "timeline"),
+        eq(assets.status, "active"),
+        isNull(assets.deletedAt),
       ))
       .groupBy(sql`DATE(${exif.dateTimeOriginal})`)
       .orderBy(desc(count(assets.id))) as IMissingLocationDatesResponse[];
 
     if (sortBy === "date") {
       rows.sort((a, b) => {
-        const aDate = parseDate(a.date, "yyyy-MM-dd");
-        const bDate = parseDate(b.date, "yyyy-MM-dd");
+        const aDate = parseDate(a.label, "yyyy-MM-dd");
+        const bDate = parseDate(b.label, "yyyy-MM-dd");
         return sortOrder === "asc" ? aDate.getTime() - bDate.getTime() : bDate.getTime() - aDate.getTime();
       });
     } else if (sortBy === "asset_count") {

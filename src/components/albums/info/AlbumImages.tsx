@@ -1,112 +1,91 @@
-import "yet-another-react-lightbox/styles.css";
-import { listAlbumAssets } from '@/handlers/api/album.handler';
-import { useConfig } from '@/contexts/ConfigContext';
-import { IAlbum } from '@/types/album'
-import { IAsset } from '@/types/asset'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ExternalLink, Hourglass } from 'lucide-react';
-import { useRouter } from 'next/router';
-import { CalendarArrowUp } from 'lucide-react';
-import Lightbox from 'yet-another-react-lightbox';
-import Captions from 'yet-another-react-lightbox/plugins/captions';
-import LazyImage from '@/components/ui/lazy-image';
-import Image from 'next/image';
+import { listAlbumAssets } from "@/handlers/api/album.handler";
+import { useConfig } from "@/contexts/ConfigContext";
+import { IAlbum, IAlbumPerson } from "@/types/album";
+import { IAsset } from "@/types/asset";
+import React, { useEffect, useMemo, useState } from "react";
+import { Hourglass } from "lucide-react";
+import { useRouter } from "next/router";
 import { Button } from "@/components/ui/button";
-import Link from "next/link";
+import { usePhotoSelectionContext } from "@/contexts/PhotoSelectionContext";
+import { PERSON_THUBNAIL_PATH } from "@/config/routes";
+import Image from "next/image";
+import AssetGrid from "@/components/shared/AssetGrid";
 
 interface AlbumImagesProps {
-  album: IAlbum
-
+  album: IAlbum;
+  selectedPerson: IAlbumPerson | null;
 }
 
 interface IAssetFilter {
-  faceId?: string
-  page: number
+  faceId?: string;
+  page: number;
 }
-export default function AlbumImages({ album }: AlbumImagesProps) {
+
+export default function AlbumImages({ album, selectedPerson }: AlbumImagesProps) {
   const { exImmichUrl } = useConfig();
   const router = useRouter();
   const { faceId } = router.query as { faceId: string };
-  const [assets, setAssets] = useState<IAsset[]>([])
+
+  // Use context from parent instead of managing own
+  const { selectedIds, updateContext, assets } = usePhotoSelectionContext();
+
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [filters, setFilters] = useState<IAssetFilter>({
     faceId,
-    page: 1
-  })
-  const [hasMore, setHasMore] = useState(true)
-
-  const [index, setIndex] = useState(-1);
+    page: 1,
+  });
+  const [hasMore, setHasMore] = useState(true);
 
   const fetchAssets = async () => {
     setLoading(true);
     return listAlbumAssets(album.id, filters)
-      .then((assets) => {
+      .then((newAssets) => {
         if (filters.page === 1) {
-          setAssets(assets)
+          updateContext({ assets: newAssets });
         } else {
-          setAssets([...assets, ...assets])
+          updateContext({ assets: [...assets, ...newAssets] });
         }
-        setHasMore(assets.length >= 100)
+        setHasMore(newAssets.length === 100);
       })
       .catch(setErrorMessage)
       .finally(() => setLoading(false));
   };
 
-  const images = useMemo(() => {
-    return assets.map((p) => ({
-      ...p,
-      src: p.url as string,
-      original: p.previewUrl as string,
-      width: p.exifImageWidth as number,
-      height: p.exifImageHeight as number,
-      // isSelected: selectedIds.includes(p.id),
+  const processedAssets = useMemo(() => {
+    return assets.map((asset) => ({
+      ...asset,
       tags: [
         {
           title: "Immich Link",
           value: (
-            <a href={exImmichUrl + "/photos/" + p.id} target="_blank">
+            <a href={exImmichUrl + "/photos/" + asset.id} target="_blank" rel="noopener noreferrer">
               Open in Immich
             </a>
           ),
         },
       ],
     }));
-  }, [assets]);
+  }, [assets, exImmichUrl]);
 
-  const slides = useMemo(
-    () =>
-      images.map(({ original, width, height }) => ({
-        src: original,
-        width,
-        height,
-      })),
-    [images]
-  );
-
-  const handleClick = (idx: number) => setIndex(idx);
-
-  // const handleSelect = (_idx: number, asset: IAsset) => {
-  //   const isPresent = selectedIds.includes(asset.id);
-  //   if (isPresent) {
-  //     updateContext({
-  //       selectedIds: selectedIds.filter((id) => id !== asset.id),
-  //     });
-  //   } else {
-  //     updateContext({ selectedIds: [...selectedIds, asset.id] });
-  //   }
-  // };
+  const handleSelectionChange = (ids: string[]) => {
+    updateContext({ selectedIds: ids });
+  };
 
   useEffect(() => {
-    fetchAssets();
+    if (album.id) {
+      fetchAssets();
+    }
   }, [album.id, filters]);
 
   useEffect(() => {
     setFilters({
       faceId,
-      page: 1
-    })
-  }, [faceId])
+      page: 1,
+    });
+    updateContext({ assets: [], selectedIds: [] });
+    setHasMore(true);
+  }, [faceId]);
 
   if (loading && filters.page === 1)
     return (
@@ -116,54 +95,37 @@ export default function AlbumImages({ album }: AlbumImagesProps) {
       </div>
     );
 
-  return (
-    <div>
-      <Lightbox
-        slides={slides}
-        plugins={[Captions]}
-        open={index >= 0}
-        index={index}
-        close={() => setIndex(-1)}
-      />
-      <div className="w-full grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 p-2">
-        {images.map((image) => (
-          <div
-            key={image.id}
-            className="w-full h-[200px] overflow-hidden relative"
-            >
-            <LazyImage
-              loading="lazy"
-              key={image.id}
-              src={image.original}
-              alt={image.originalFileName}
-              className='overflow-hidden'
-              style={{
-                objectPosition: 'center',
-                objectFit: 'cover',
-                height: '100%',
-              }}
-              onClick={() => handleClick(images.indexOf(image))}
-            />
-            <Link
-                className="absolute top-2 right-2 bg-white dark:bg-zinc-900 p-1 py-0.5 rounded-md flex items-center gap-1 text-xs"
-                target="_blank"
-                href={`${exImmichUrl}/photos/${image.id}`}>
-                <ExternalLink className="w-3 h-3" />
-                Open In Immich
-              </Link> 
-          </div>
-        ))}
+  if (errorMessage) {
+    return (
+      <div className="p-4 text-red-500">
+        Error loading images: {errorMessage}
       </div>
-      {hasMore && <Button variant="outline" className='w-full' onClick={() => {
-        setFilters({
-          ...filters,
-          page: filters.page + 1
-        })
-      }}
-        disabled={loading}
-      >
-        Load More
-      </Button>}
+    );
+  }
+
+  return (
+    <div className="w-full p-2 overflow-y-auto max-h-[calc(100vh-60px)]">
+      <AssetGrid
+        assets={processedAssets}
+        isInternal={true}
+        selectable={true}
+        onSelectionChange={handleSelectionChange}
+      />
+      {hasMore && (
+        <Button
+          variant="outline"
+          className="w-full mt-4"
+          onClick={() => {
+            setFilters({
+              ...filters,
+              page: filters.page + 1,
+            });
+          }}
+          disabled={loading}
+        >
+          {loading ? "Loading..." : "Load More"}
+        </Button>
+      )}
     </div>
   );
 }

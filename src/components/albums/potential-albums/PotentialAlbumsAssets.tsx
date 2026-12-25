@@ -1,94 +1,76 @@
-import "yet-another-react-lightbox/styles.css";
-import { usePotentialAlbumContext } from "@/contexts/PotentialAlbumContext";
-import { listPotentialAlbumsAssets } from "@/handlers/api/album.handler";
-import { IAsset } from "@/types/asset";
+import { usePhotoSelectionContext } from "@/contexts/PhotoSelectionContext";
+import {
+  listPotentialAlbumsAssets,
+  listPotentialTripAssets,
+} from "@/handlers/api/album.handler";
+import type { IAsset } from "@/types/asset";
 import React, { useEffect, useMemo, useState } from "react";
-import { Gallery } from "react-grid-gallery";
-import Lightbox, { SlideImage, SlideTypes } from "yet-another-react-lightbox";
-import Captions from "yet-another-react-lightbox/plugins/captions";
-import { CalendarArrowDown, CalendarArrowUp, Hourglass } from "lucide-react";
-import Video from "yet-another-react-lightbox/plugins/video";
+import { CalendarArrowUp, Hourglass } from "lucide-react";
 import { useConfig } from "@/contexts/ConfigContext";
-import LazyGridImage from "@/components/ui/lazy-grid-image";
+import AssetGrid from "@/components/shared/AssetGrid";
 
 export default function PotentialAlbumsAssets() {
   const { exImmichUrl } = useConfig();
-  const { startDate, selectedIds, assets, updateContext } =
-    usePotentialAlbumContext();
+  const {
+    selectedIds,
+    assets,
+    updateContext,
+    config
+  } = usePhotoSelectionContext();
+  const { startDate, endDate, tripCity } = config;
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [index, setIndex] = useState(-1);
-
   const fetchAssets = async () => {
+    if (!startDate) return;
     setLoading(true);
     updateContext({
       assets: [],
+      selectedIds: [],
     });
-    return listPotentialAlbumsAssets({ startDate })
-      .then((assets) => updateContext({ assets }))
+    // If endDate is set we're in trip-range mode, else single-day mode.
+    const fetcher = endDate
+      ? listPotentialTripAssets(startDate, endDate, tripCity)
+      : listPotentialAlbumsAssets({ startDate });
+    return fetcher
+      .then((fetchedAssets) => updateContext({ assets: fetchedAssets }))
       .catch(setErrorMessage)
       .finally(() => setLoading(false));
   };
 
-  const images = useMemo(() => {
-    return assets.map((p) => ({
-      ...p,
-      src: p.url as string,
-      original: p.previewUrl as string,
-      width: p.exifImageWidth as number,
-      height: p.exifImageHeight as number,
-      isSelected: selectedIds.includes(p.id),
+  const processedAssets = useMemo(() => {
+    const sortedAssets = [...assets].sort((a, b) => {
+      try {
+        return new Date(a.dateTimeOriginal ?? 0).getTime() - new Date(b.dateTimeOriginal ?? 0).getTime();
+      } catch {
+        return 0;
+      }
+    });
+
+    return sortedAssets.map((asset) => ({
+      ...asset,
       tags: [
         {
           title: "Immich Link",
           value: (
-            <a href={exImmichUrl + "/photos/" + p.id} target="_blank">
+            <a href={`${exImmichUrl}/photos/${asset.id}`} target="_blank" rel="noreferrer">
               Open in Immich
             </a>
           ),
         },
       ],
     }));
-  }, [assets, selectedIds]);
+  }, [assets, exImmichUrl]);
 
-  const slides = useMemo(
-    () =>
-      images.map(({ original, width, height, type, videoURL}) => ({
-        src: original,
-        width,
-        height,
-        type: (type === "VIDEO" ? "video" : "image") as any,
-        sources:
-          type === "VIDEO"
-            ? [
-                {
-                  src: videoURL,
-                  type: "video/mp4",
-                },
-              ]
-            : [],
-      })),
-    [images]
-  );
-
-  const handleClick = (idx: number) => setIndex(idx);
-
-  const handleSelect = (_idx: number, asset: IAsset) => {
-    const isPresent = selectedIds.includes(asset.id);
-    if (isPresent) {
-      updateContext({
-        selectedIds: selectedIds.filter((id) => id !== asset.id),
-      });
-    } else {
-      updateContext({ selectedIds: [...selectedIds, asset.id] });
-    }
+  const handleSelectionChange = (ids: string[]) => {
+    updateContext({ selectedIds: ids });
   };
 
   useEffect(() => {
     if (startDate) fetchAssets();
-  }, [startDate]);
+     
+  }, [startDate, endDate, tripCity]);
 
   if (loading)
     return (
@@ -103,37 +85,21 @@ export default function PotentialAlbumsAssets() {
       <div className="flex flex-col gap-2 min-h-full justify-center items-center w-full">
         <CalendarArrowUp />
         <p className="text-lg">Please select a date</p>
-        <p className="text-sm text-zinc-700">
-          When you select a date from the left, you will see all the orphan
+        <p className="text-sm text-zinc-700 dark:text-zinc-400">
+          When you select a date from the left, you will see all the potential album
           assets captured on that date
         </p>
       </div>
     );
+
   return (
-    <>
-      <Lightbox
-        slides={slides}
-        plugins={[Captions, Video]}
-        open={index >= 0}
-        index={index}
-        close={() => setIndex(-1)}
+    <div className="w-full overflow-y-auto max-h-[calc(100vh-60px)]">
+      <AssetGrid
+        assets={processedAssets}
+        isInternal={true}
+        selectable={true}
+        onSelectionChange={handleSelectionChange}
       />
-      <div className="w-full overflow-y-auto max-h-[calc(100vh-60px)]">
-        <Gallery
-          images={images}
-          onClick={handleClick}
-          enableImageSelection={true}
-          onSelect={handleSelect}
-          thumbnailImageComponent={LazyGridImage}
-          tagStyle={{
-            color: "white",
-            fontSize: "12px",
-            backgroundColor: "rgba(0, 0, 0)",
-            padding: "2px",
-            borderRadius: "5px",
-          }}
-        />
-      </div>
-    </>
+    </div>
   );
 }

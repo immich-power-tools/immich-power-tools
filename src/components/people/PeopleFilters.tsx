@@ -14,22 +14,35 @@ import {
 } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
 import { IPersonListFilters } from "@/handlers/api/people.handler";
-import AssetFilter from "../shared/common/AssetFilter";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { removeNullOrUndefinedProperties } from "@/helpers/data.helper";
 
 export function PeopleFilters() {
   const router = useRouter();
-  const { updateContext, page, maximumAssetCount, type = "all" } = usePeopleFilterContext();
+  const filters = usePeopleFilterContext();
+  // visibility defaults to "visible" to match PeopleList's initial state, so
+  // the dropdown reflects what's actually being shown rather than saying "All".
+  const { updateContext, page, maximumAssetCount, type = "all", query = "", visibility = "visible" } = filters;
 
   const handleChange = (data: Partial<IPersonListFilters>) => {
-    updateContext(data);
+    // Any filter change other than an explicit page navigation must reset
+    // pagination: without this, typing a name while on page 2 keeps page=2
+    // and the now-smaller result set returns nothing until the user clicks
+    // back to page 1 manually.
+    const nextData = "page" in data ? data : { ...data, page: 1 };
+    updateContext(nextData);
     router.push({
       pathname: router.pathname,
-      query: { 
+      query: {
         ...router.query,
-        ...data,
-        page: data.page || undefined,
-        type: data.type || undefined,
+        ...nextData,
+        page: nextData.page || undefined,
+        type: nextData.type || undefined,
+        visibility: nextData.visibility || undefined,
+        query: nextData.query || undefined,
+        maximumAssetCount: nextData.maximumAssetCount || undefined,
+        sort: nextData.sort || undefined,
+        sortOrder: nextData.sortOrder || undefined,
       },
     });
   }
@@ -40,6 +53,15 @@ export function PeopleFilters() {
 
   return (
     <div className="flex gap-2">
+      <Input
+        type="text"
+        placeholder="Search by name"
+        className="w-max"
+        defaultValue={query}
+        onChange={(e) => {
+          handleChange({ query: e.target.value });
+        }}
+      />
       <Input
         type="number"
         placeholder="Max Asset Count"
@@ -54,7 +76,10 @@ export function PeopleFilters() {
         }}
       />
 
-      <Select value={type} onValueChange={(value) => handleChange({ type: value })}>
+      <Select value={type} onValueChange={(value) => handleChange({ 
+        ...removeNullOrUndefinedProperties(filters),
+        type: value as "all" | "nameless" | "named" 
+      })}>
         <SelectTrigger>
           <SelectValue placeholder="Person Type" />
         </SelectTrigger>
@@ -62,6 +87,20 @@ export function PeopleFilters() {
           <SelectItem value="all">All</SelectItem>
           <SelectItem value="nameless">Nameless</SelectItem>
           <SelectItem value="named">Named</SelectItem>
+        </SelectContent>
+      </Select>
+
+      <Select value={visibility} onValueChange={(value) => handleChange({ 
+        ...removeNullOrUndefinedProperties(filters),
+          visibility: value as "all" | "visible" | "hidden" 
+        })}>
+        <SelectTrigger>
+          <SelectValue placeholder="Visibility" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">All</SelectItem>
+          <SelectItem value="visible">Visible</SelectItem>
+          <SelectItem value="hidden">Hidden</SelectItem>
         </SelectContent>
       </Select>
 
@@ -77,10 +116,11 @@ export function PeopleFilters() {
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant={"secondary"}
-            onClick={() => handleChange({ page: nextPage })}
-          >
+          {/* No onClick here: DropdownMenuTrigger handles the popover open/close
+              itself. The previous handler was a copy-paste of the page-next
+              button and advanced the page every time the user opened the
+              sort menu. */}
+          <Button variant={"secondary"}>
             <SortDesc size={16} />
           </Button>
         </DropdownMenuTrigger>
