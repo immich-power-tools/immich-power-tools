@@ -1,6 +1,6 @@
 import { IPersonListFilters, listPeople } from "@/handlers/api/people.handler";
 import { IPerson } from "@/types/person";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Loader from "../ui/loader";
 import PersonItem from "./PersonItem";
 import { PeopleFilters } from "./PeopleFilters";
@@ -8,9 +8,10 @@ import { useRouter } from "next/router";
 import PeopleFilterContext from "@/contexts/PeopleFilterContext";
 import PageLayout from "../layouts/PageLayout";
 import Header from "../shared/Header";
-import { Users } from "lucide-react";
+import { History, RefreshCw, Users } from "lucide-react";
 import { Button } from "../ui/button";
-import UnnamedFacesReview from "./UnnamedFacesReview";
+import { Tooltip } from "../ui/tooltip";
+import UnnamedFacesReview, { UnnamedFacesReviewHandle } from "./UnnamedFacesReview";
 
 const COLS_KEY = "people_grid_cols";
 
@@ -28,6 +29,7 @@ export default function PeopleList() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cols, setCols] = useState<number>(6);
   const [view, setView] = useState<"people" | "unnamed">("people");
+  const unnamedRef = useRef<UnnamedFacesReviewHandle>(null);
   const [filters, setFilters] = useState<IPersonListFilters>({
     // Hidden people are hidden for a reason — don't surface them until asked.
     // Listed before router.query so a ?visibility= in the URL still wins.
@@ -138,9 +140,32 @@ export default function PeopleList() {
               </div>
             </div>
           }
-          rightComponent={view === "people" ? <PeopleFilters /> : null}
+          rightComponent={
+            view === "people" ? (
+              <PeopleFilters />
+            ) : (
+              <div className="flex items-center gap-1">
+                <Tooltip content="Refresh">
+                  <Button
+                    size="sm" variant="ghost" className="h-8 w-8 p-0"
+                    onClick={() => unnamedRef.current?.refresh()}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                </Tooltip>
+                <Tooltip content="Review history">
+                  <Button
+                    size="sm" variant="ghost" className="h-8 w-8 p-0"
+                    onClick={() => unnamedRef.current?.openHistory()}
+                  >
+                    <History className="h-4 w-4" />
+                  </Button>
+                </Tooltip>
+              </div>
+            )
+          }
         />
-        {view === "unnamed" ? <UnnamedFacesReview /> : renderContent()}
+        {view === "unnamed" ? <UnnamedFacesReview ref={unnamedRef} /> : renderContent()}
 
         {/* Grid size slider — fixed bottom-left */}
         {view === "people" && (

@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, Ban, Check, EyeOff, History, Loader2, MoreHorizontal, RefreshCw, Search,
+  ArrowLeft, Ban, Check, EyeOff, Loader2, MoreHorizontal, Search,
   Undo2, UserCheck, UserPlus, Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip } from "@/components/ui/tooltip";
 import { PERSON_THUBNAIL_PATH } from "@/config/routes";
 import { useConfig } from "@/contexts/ConfigContext";
 import { INamedPerson, IReviewFace, IReviewGroup, IReviewLog, IScanProgress } from "@/types/faceReview";
@@ -96,7 +95,12 @@ function RowMenu({
   );
 }
 
-export default function UnnamedFacesReview() {
+export interface UnnamedFacesReviewHandle {
+  refresh: () => void;
+  openHistory: () => void;
+}
+
+const UnnamedFacesReview = forwardRef<UnnamedFacesReviewHandle>(function UnnamedFacesReview(_props, ref) {
   const { exImmichUrl } = useConfig();
   const [scan, setScan] = useState<IScanProgress | null>(null);
   const [groups, setGroups] = useState<IReviewGroup[]>([]);
@@ -263,6 +267,11 @@ export default function UnnamedFacesReview() {
       setLogLoading(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    refresh: () => { void refreshAll().catch((e) => toast.error(errMsg(e))); },
+    openHistory: () => { setHistoryOpen(true); void loadLog(); },
+  }), [refreshAll]);
 
   const postAction = (payload: Record<string, any>) => API.post("/api/faces/review/action", payload);
 
@@ -859,40 +868,6 @@ export default function UnnamedFacesReview() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
-        {scan?.running && (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Scanning faces… {scan.scanned.toLocaleString()} checked · {scan.stored.toLocaleString()} suggestions
-          </span>
-        )}
-        {!scan?.running && scan?.done && (
-          <span className="text-xs text-muted-foreground">
-            {scan.scanned.toLocaleString()} faces checked · {scan.stored.toLocaleString()} suggestions
-          </span>
-        )}
-        {scan?.error && <span className="text-xs text-destructive">{scan.error}</span>}
-        <div className="ml-auto flex items-center gap-1">
-          <Tooltip content="Refresh">
-            <Button
-              size="sm" variant="ghost" className="h-8 w-8 p-0"
-              onClick={() => { void refreshAll().catch((e) => toast.error(errMsg(e))); }}
-            >
-              <RefreshCw className="h-4 w-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Review history">
-            <Button
-              size="sm" variant="ghost" className="h-8 w-8 p-0"
-              onClick={() => { setHistoryOpen(true); void loadLog(); }}
-            >
-              <History className="h-4 w-4" />
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
-
       {scan?.running && (
         <div className="h-1 w-full shrink-0 overflow-hidden bg-muted">
           <div className="h-full w-1/3 animate-pulse bg-primary" />
@@ -917,6 +892,13 @@ export default function UnnamedFacesReview() {
             Loose faces <span className="ml-1 text-[10px] text-muted-foreground">{looseTotal}</span>
           </Button>
         </div>
+        {scan?.running && (
+          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Scanning… {scan.scanned.toLocaleString()} checked
+          </span>
+        )}
+        {scan?.error && <span className="text-[11px] text-destructive">{scan.error}</span>}
         {tab === "groups" && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -1082,4 +1064,6 @@ export default function UnnamedFacesReview() {
       </Dialog>
     </div>
   );
-}
+});
+
+export default UnnamedFacesReview;
