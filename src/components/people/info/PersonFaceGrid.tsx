@@ -8,7 +8,7 @@ import { ArrowLeft, Check, ExternalLink, Eye } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import Loader from "@/components/ui/loader";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -333,7 +333,6 @@ export default function PersonFaceGrid({ personId, personName }: PersonFaceGridP
   const [debouncedThreshold, setDebouncedThreshold] = useState(0.65);
   const [openClusterId, setOpenClusterId] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const { toast } = useToast();
   const { exImmichUrl } = useConfig();
   const debounceRef = useRef<ReturnType<typeof setTimeout>>();
 
@@ -355,7 +354,7 @@ export default function PersonFaceGrid({ personId, personName }: PersonFaceGridP
         setSelectedClusters(new Set());
       })
       .catch(() => {
-        toast({ title: "Error", description: "Failed to load face clusters" });
+        toast.error("Failed to load face clusters");
       })
       .finally(() => setLoading(false));
   };
@@ -402,8 +401,7 @@ export default function PersonFaceGrid({ personId, personName }: PersonFaceGridP
     setUnmerging(true);
     unmergeFaces(personId, dialogFaceIds, targetPersonId)
       .then((result) => {
-        toast({
-          title: "Success",
+        toast.success("Success", {
           description: `Moved ${result.moved} face(s) to ${targetPersonId ? "selected" : "a new"} person`,
         });
         setDialogOpen(false);
@@ -411,11 +409,7 @@ export default function PersonFaceGrid({ personId, personName }: PersonFaceGridP
         fetchClusters();
       })
       .catch(() => {
-        toast({
-          title: "Error",
-          description: "Failed to unmerge faces",
-          variant: "destructive",
-        });
+        toast.error("Failed to unmerge faces");
       })
       .finally(() => setUnmerging(false));
   };
