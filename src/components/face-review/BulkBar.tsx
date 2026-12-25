@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Loader2, X } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 import PersonNameInput, { INameValue } from "@/components/face-review/PersonNameInput";
 import { Button } from "@/components/ui/button";

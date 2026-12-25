@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { CheckCircle2, Loader2, ScanFace, Trash2, X } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 import PageLayout from "@/components/layouts/PageLayout";
 import Header from "@/components/shared/Header";

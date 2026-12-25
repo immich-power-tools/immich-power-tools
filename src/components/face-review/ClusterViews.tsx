@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, ThumbsDown } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 import BulkBar from "@/components/face-review/BulkBar";
 import FaceCard from "@/components/face-review/FaceCard";
