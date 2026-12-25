@@ -20,7 +20,7 @@ const downloadSharedAsset = async (
   origin: string,
   key: string
 ): Promise<DownloadedAssetPayload> => {
-  const url = `${origin}/api/assets/${asset.id}/original?key=${key}`;
+  const url = `${origin}/api/assets/${encodeURIComponent(asset.id)}/original?key=${encodeURIComponent(key)}`;
   const response = await fetch(url, { method: "GET", headers: { accept: "*/*" } });
   if (!response.ok) {
     throw new Error(`Failed to download ${asset.originalFileName ?? asset.id} (status ${response.status})`);
