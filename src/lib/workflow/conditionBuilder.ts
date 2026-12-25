@@ -1,4 +1,4 @@
-import { SQL, and, or, eq, ne, gte, lte, isNull, sql } from "drizzle-orm";
+import { SQL, and, or, eq, ne, gte, lte, isNull, inArray, notInArray, sql } from "drizzle-orm";
 import { assets } from "@/schema/assets.schema";
 import { exif } from "@/schema";
 import { ICondition, IConditionMatch } from "@/types/workflow";
@@ -21,7 +21,7 @@ export function buildConditions(
 
   const userClauses: SQL[] = [];
   for (const c of conditions) {
-    const clause = buildSingleCondition(c);
+    const clause = buildSingleCondition(c, ownerId);
     if (clause) userClauses.push(clause);
   }
 
@@ -31,7 +31,7 @@ export function buildConditions(
   return match === "any" ? [...base, or(...userClauses)!] : [...base, ...userClauses];
 }
 
-function buildSingleCondition(c: ICondition): SQL | undefined {
+function buildSingleCondition(c: ICondition, ownerId: string): SQL | undefined {
   switch (c.type) {
     case "city":
       return c.match === "not_equals"
@@ -78,7 +78,7 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
 
     case "day_of_week":
       if (c.days && c.days.length > 0) {
-        return sql`EXTRACT(DOW FROM ${exif.dateTimeOriginal}) IN (${sql.raw(c.days.join(","))})`;
+        return inArray(sql`EXTRACT(DOW FROM ${exif.dateTimeOriginal})`, c.days);
       }
       return undefined;
 
@@ -150,10 +150,7 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
       if (exts.length === 0) return undefined;
       // Extension = text after the last dot; files without one never match either mode
       const extExpr = sql`lower(substring(${assets.originalFileName} from '\\.([^.]+)$'))`;
-      const list = exts.map((e: string) => `'${e.replace(/'/g, "''")}'`).join(",");
-      return c.match === "not_in"
-        ? sql`${extExpr} NOT IN (${sql.raw(list)})`
-        : sql`${extExpr} IN (${sql.raw(list)})`;
+      return c.match === "not_in" ? notInArray(extExpr, exts) : inArray(extExpr, exts);
     }
 
     case "face_count": {
@@ -182,7 +179,7 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
       if (c.match === "not_contains") {
         // Asset must not contain ANY of these people
         const checks = ids.map((pid: string) =>
-          sql`NOT EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personId" = ${pid})`
+          sql`NOT EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personGroupId" = ${pid})`
         );
         return and(...checks)!;
       }
@@ -190,14 +187,13 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
       if (c.match === "contains_all") {
         // Asset must contain ALL of these people
         const checks = ids.map((pid: string) =>
-          sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personId" = ${pid})`
+          sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personGroupId" = ${pid})`
         );
         return and(...checks)!;
       }
 
       // contains_any (default) — asset contains at least one of these people
-      const idList = ids.map((id: string) => `'${id}'`).join(",");
-      return sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND af."personId" IN (${sql.raw(idList)}))`;
+      return sql`EXISTS (SELECT 1 FROM "asset_face" af WHERE af."assetId" = ${assets.id} AND ${inArray(sql`af."personGroupId"`, ids)})`;
     }
 
     case "tag": {
@@ -232,9 +228,9 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
 
     case "person_unnamed":
       if (c.match === "no_unnamed") {
-        return sql`NOT EXISTS (SELECT 1 FROM "asset_face" af JOIN "person" p ON af."personId" = p.id WHERE af."assetId" = ${assets.id} AND (p.name = '' OR p.name IS NULL))`;
+        return sql`NOT EXISTS (SELECT 1 FROM "asset_face" af JOIN "person" p ON af."personGroupId" = p."personGroupId" AND p."ownerId" = ${ownerId} WHERE af."assetId" = ${assets.id} AND (p.name = '' OR p.name IS NULL))`;
       }
-      return sql`EXISTS (SELECT 1 FROM "asset_face" af JOIN "person" p ON af."personId" = p.id WHERE af."assetId" = ${assets.id} AND (p.name = '' OR p.name IS NULL))`;
+      return sql`EXISTS (SELECT 1 FROM "asset_face" af JOIN "person" p ON af."personGroupId" = p."personGroupId" AND p."ownerId" = ${ownerId} WHERE af."assetId" = ${assets.id} AND (p.name = '' OR p.name IS NULL))`;
 
     case "not_in_album":
       return sql`NOT EXISTS (SELECT 1 FROM "album_asset" aa WHERE aa."assetId" = ${assets.id})`;
@@ -250,6 +246,7 @@ function buildSingleCondition(c: ICondition): SQL | undefined {
         ? sql`NOT EXISTS (SELECT 1 FROM "album_asset" aa WHERE aa."assetId" = ${assets.id} AND aa."albumId" = ${c.albumId})`
         : sql`EXISTS (SELECT 1 FROM "album_asset" aa WHERE aa."assetId" = ${assets.id} AND aa."albumId" = ${c.albumId})`;
     }
+
 
     case "geo_radius": {
       const lat = Number(c.lat);
