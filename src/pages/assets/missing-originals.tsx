@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import LazyImage from "@/components/ui/lazy-image";
 import Loader from "@/components/ui/loader";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { toast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 import PhotoSelectionContext, { IPhotoSelectionContext } from "@/contexts/PhotoSelectionContext";
 import {
   IMissingOriginalAsset,
@@ -341,8 +341,7 @@ export default function MissingOriginalsPage() {
   const trashAssets = async (ids: string[]) => {
     const result = await trashMissingOriginals(ids);
     removeTrashedAssets(result.ids);
-    toast({
-      title: "Moved to Trash",
+    toast.success("Moved to Trash", {
       description: `${result.trashedCount} missing asset record(s) were moved to Immich Trash.`,
     });
   };
