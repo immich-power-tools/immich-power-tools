@@ -20,7 +20,7 @@ import {
 import { IPerson } from "@/types/person";
 import { Avatar } from "../ui/avatar";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useToast } from "../ui/use-toast";
+import { toast } from "sonner";
 import { Input } from "../ui/input";
 import Loader from "../ui/loader";
 import {
@@ -41,6 +41,7 @@ interface PersonMergeDropdownProps {
   onRemove?: (person: IPerson) => void;
   onComplete?: (mergedPerson: IPerson) => void;
   triggerClassName?: string;
+  triggerIcon?: React.ReactNode;
 }
 
 export function PersonMergeDropdown({
@@ -48,19 +49,19 @@ export function PersonMergeDropdown({
   onRemove,
   onComplete,
   triggerClassName,
+  triggerIcon,
 }: PersonMergeDropdownProps) {
   const [searchedPeople, setSearchedPeople] = useState<IPerson[] | null>(null);
   const [similarPeople, setSimilarPeople] = useState<IPerson[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [similarLoading, setSimilarLoading] = useState(true);
-  const searchTimer = useRef<NodeJS.Timeout>();
+  const searchTimer = useRef<NodeJS.Timeout>(undefined);
   const [selectedPeople, setSelectedPeople] = useState<IPerson[]>([]);
   const [primaryPerson, setPrimaryPerson] = useState<IPerson>(person);
   const [merging, setMerging] = useState(false);
   const [threshold, setThreshold] = useState(0.5);
   const [name, setName] = useState<"nameless" | "tagged">("tagged");
-  const { toast } = useToast();
 
   const selectedIds = useMemo(
     () => selectedPeople.map((p) => p.id),
@@ -96,10 +97,7 @@ export function PersonMergeDropdown({
     return listSimilarFaces(person.id, { threshold, name: name })
       .then(setSimilarPeople)
       .catch(() => {
-        toast({
-          title: "Error",
-          description: "Failed to fetch similar people",
-        });
+        toast.error("Failed to fetch similar people");
       })
       .finally(() => {
         setSimilarLoading(false);
@@ -129,10 +127,7 @@ export function PersonMergeDropdown({
     const mergeInBatches = async (ids: string[], index: number = 0) => {
       if (index >= ids.length) {
         setOpen(false);
-        toast({
-          title: "Success",
-          description: "People merged successfully",
-        });
+        toast.success("People merged successfully");
         setMerging(false);
         setSelectedPeople([]);
         setSimilarPeople([]);
@@ -146,10 +141,7 @@ export function PersonMergeDropdown({
         await mergePerson(person.id, batch);
         mergeInBatches(ids, index + 5);
       } catch {
-        toast({
-          title: "Error",
-          description: "Failed to merge people",
-        });
+        toast.error("Failed to merge people");
         setMerging(false);
       }
     };
@@ -243,7 +235,7 @@ export function PersonMergeDropdown({
           variant="outline"
           className={cn("!py-0.5 !px-2 text-xs h-7", triggerClassName)}
         >
-          Merge
+          {triggerIcon ?? "Merge"}
         </Button>
       </DialogTrigger>
       <DialogContent>

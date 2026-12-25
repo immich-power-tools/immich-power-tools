@@ -1,12 +1,13 @@
 import {
+  ASSET_ALBUMS_BY_ASSETS_PATH,
   ASSET_GEO_HEATMAP_PATH,
   LIST_EMPTY_VIDEOS_PATH,
-  FIND_ASSETS,
   LIST_MISSING_LOCATION_ALBUMS_PATH,
   LIST_MISSING_LOCATION_ASSETS_PATH,
   LIST_MISSING_LOCATION_DATES_PATH,
   UPDATE_ASSETS_PATH,
   LIST_DUPLICATES_PATH,
+  LIST_ORPHAN_ASSETS_PATH,
   FIND_ASSET_BY_CHECKSUM,
   UPLOAD_ASSET,
 } from "@/config/routes";
@@ -55,16 +56,17 @@ export interface IUpdateAssetsParams {
   longitude?: number;
   dateTimeOriginal?: string;
   duplicateId?: string | null;
+  isFavorite?: boolean;
+  /** Immich's native star rating: 1-5 (starred), -1 (rejected), or null (unrated). */
+  rating?: number | null;
+  /** Immich visibility: "archive" hides from the timeline (reversible), "timeline" restores. */
+  visibility?: "archive" | "timeline";
 }
 
 export const updateAssets = async (params: IUpdateAssetsParams) => {
   return API.put(UPDATE_ASSETS_PATH, params);
 }
   
-
-export const findAssets = async (query: string) => {
-  return API.post(FIND_ASSETS, { query });
-}
 
 export interface IHeatMapParams {
   albumIds?: string;
@@ -94,13 +96,44 @@ export const listDuplicates = async () => {
   return API.get(LIST_DUPLICATES_PATH);
 }
 
+export interface IAssetAlbumInfo {
+  albumId: string;
+  albumName: string;
+}
+
+export const getAlbumsByAssetIds = async (assetIds: string[]): Promise<Record<string, IAssetAlbumInfo[]>> => {
+  return API.post(ASSET_ALBUMS_BY_ASSETS_PATH, { assetIds });
+}
+
+export interface IOrphanFilters {
+  notInAlbum?: boolean;
+  noPeople?: boolean;
+  noLocation?: boolean;
+  notFavorited?: boolean;
+  type?: string;
+  limit?: number;
+  page?: number;
+}
+
+export const listOrphanAssets = async (filters: IOrphanFilters): Promise<IAsset[]> => {
+  const params: Record<string, string> = {};
+  if (filters.notInAlbum) params.notInAlbum = "true";
+  if (filters.noPeople) params.noPeople = "true";
+  if (filters.noLocation) params.noLocation = "true";
+  if (filters.notFavorited) params.notFavorited = "true";
+  if (filters.type) params.type = filters.type;
+  if (filters.limit) params.limit = String(filters.limit);
+  if (filters.page) params.page = String(filters.page);
+  return API.get(LIST_ORPHAN_ASSETS_PATH, params).then((assets) => assets.map(cleanUpAsset));
+}
+
 export interface IFindAssetByChecksum {
   id: string | null;
   deletedAt: string | null;
 }
 
 export const findAssetByChecksum = async (checksum: string): Promise<IFindAssetByChecksum> => {
-  return API.get(FIND_ASSET_BY_CHECKSUM, {checksum});
+  return API.get(FIND_ASSET_BY_CHECKSUM, { checksum });
 }
 
 export const uploadAsset = async (asset: File) => {

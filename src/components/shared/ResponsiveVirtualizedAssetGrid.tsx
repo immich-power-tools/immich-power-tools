@@ -101,7 +101,7 @@ const ResponsiveVirtualizedAssetGrid = forwardRef<ResponsiveVirtualizedAssetGrid
         asset.type === "VIDEO"
           ? [
             {
-              src: asset.downloadUrl as string,
+              src: (asset.downloadUrl || asset.videoURL) as string,
               type: "video/mp4",
             },
           ]
@@ -111,14 +111,6 @@ const ResponsiveVirtualizedAssetGrid = forwardRef<ResponsiveVirtualizedAssetGrid
       downloadUrl: asset.downloadUrl as string,
     }));
   }, [assets]);
-
-  const handleClick = useCallback((index: number, asset: IAsset, event: React.MouseEvent<HTMLElement>) => {
-    if (selectedIds.length > 0) {
-      handleSelect(index, asset, event);
-    } else {
-      setIndex(index);
-    }
-  }, [selectedIds]);
 
   const handleSelect = useCallback((_idx: number, asset: IAsset, event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation();
@@ -145,6 +137,14 @@ const ResponsiveVirtualizedAssetGrid = forwardRef<ResponsiveVirtualizedAssetGrid
       setLastSelectedIndex(clickedIndex);
     }
   }, [selectedIds, assets, lastSelectedIndex, updateContext, onSelectionChange]);
+
+  const handleClick = useCallback((index: number, asset: IAsset, event: React.MouseEvent<HTMLElement>) => {
+    if (selectable && (event.metaKey || event.ctrlKey || selectedIds.length > 0)) {
+      handleSelect(index, asset, event);
+    } else {
+      setIndex(index);
+    }
+  }, [selectedIds, selectable, handleSelect]);
 
   const handleEsc = useCallback((event: KeyboardEvent) => {
     if (event.key === "Escape") {
@@ -200,11 +200,15 @@ const ResponsiveVirtualizedAssetGrid = forwardRef<ResponsiveVirtualizedAssetGrid
           )}
           {selectable && (
             <div 
-              className={`absolute top-2 left-2 w-4 h-4 rounded-full border-2 ${
+              className={`absolute top-2 left-2 w-4 h-4 rounded-full border-2 cursor-pointer z-10 ${
                 isSelected 
                   ? 'bg-blue-500 border-blue-500' 
                   : 'bg-white/80 border-gray-300'
               }`}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleSelect(assetIndex, asset, e);
+              }}
             />
           )}
         </div>

@@ -1,6 +1,7 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import { ENV } from "@/config/environment";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
+import { getUserHeaders } from "@/helpers/user.helper";
 
 export const config = {
   api: { bodyParser: false },
@@ -16,7 +17,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!currentUser) return res.status(401).json({ message: "Unauthorized" });
 
     const busboy = (await import("busboy")).default;
-    const bb = busboy({ headers: req.headers });
+    const bb = busboy({ headers: req.headers, limits: { fileSize: 200 * 1024 * 1024 } });
+    let fileTooLarge = false;
 
     let fileBuffer: Buffer | null = null;
     let fileName = "";
@@ -25,9 +27,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await new Promise<void>((resolve, reject) => {
       bb.on("file", (_fieldname, file, info) => {
         const chunks: Uint8Array[] = [];
-        fileName = info.filename;
-        mimeType = info.mimeType;
+        fileName = info.filename || "upload";
+        mimeType = info.mimeType || "application/octet-stream";
 
+        file.on("limit", () => { fileTooLarge = true; });
         file.on("data", (chunk: Uint8Array<ArrayBufferLike>) => chunks.push(chunk));
         file.on("end", () => {
           fileBuffer = Buffer.concat(chunks);
@@ -40,6 +43,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       req.pipe(bb);
     });
 
+    if (fileTooLarge) {
+      return res.status(413).json({ error: "File too large" });
+    }
+
     if (!fileBuffer) {
       return res.status(400).json({ error: "No file received" });
     }
@@ -51,11 +58,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     form.append("fileCreatedAt", new Date().toISOString());
     form.append("fileModifiedAt", new Date().toISOString());
 
+    const uploadHeaders = getUserHeaders(currentUser) as Record<string, string>;
+    delete uploadHeaders["Content-Type"];
     const uploadRes = await fetch(`${ENV.IMMICH_URL}/api/assets`, {
       method: "POST",
-      headers: {
-        "x-api-key": ENV.IMMICH_API_KEY,
-      },
+      headers: uploadHeaders,
       body: form,
     });
 

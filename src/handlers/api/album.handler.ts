@@ -24,7 +24,43 @@ export const listPotentialAlbumsAssets = async (filters: IPotentialAlbumsDatesFi
   return API.get(LIST_POTENTIAL_ALBUMS_ASSETS_PATH, filters).then((assets) => assets.map(cleanUpAsset));
 }
 
-export const listAlbums = async (filters?: { sortBy?: string, sortOrder?: string }) => {
+export interface IPotentialTripsFilters {
+  homeRadiusKm?: number;
+  minTripDays?: number;
+  gapTolerance?: number;
+}
+
+export interface IPotentialTrip {
+  startDate: string;
+  endDate: string;
+  cityName: string | null;
+  countryName: string | null;
+  assetCount: number;
+  dayCount: number;
+  awayDays: number;
+  suggestedName: string;
+}
+
+export interface IPotentialTripsResponse {
+  home: { city: string | null; lat: number | null; lon: number | null };
+  trips: IPotentialTrip[];
+}
+
+export const listPotentialTrips = async (filters?: IPotentialTripsFilters): Promise<IPotentialTripsResponse> => {
+  return API.get(LIST_POTENTIAL_ALBUMS_DATES_PATH, { ...filters, groupBy: "trip" });
+}
+
+export const listPotentialTripAssets = async (
+  startDate: string,
+  endDate: string,
+  city?: string | null,
+): Promise<IAsset[]> => {
+  const params: Record<string, string> = { startDate, endDate, groupBy: "trip" };
+  if (city) params.city = city;
+  return API.get(LIST_POTENTIAL_ALBUMS_ASSETS_PATH, params).then((assets) => assets.map(cleanUpAsset));
+}
+
+export const listAlbums = async (filters?: { sortBy?: string, sortOrder?: string, includeShared?: boolean }) => {
   return API.get(LIST_ALBUMS_PATH, filters);
 }
 export const getAlbumInfo = async (id: string) => {
@@ -57,4 +93,8 @@ export const deleteAlbums = async (albumIds: string[]) => {
 
 export const mergeAlbums = async (primaryAlbumId: string, secondaryAlbumIds: string[]) => {
   return API.post(MERGE_ALBUMS_PATH, { primaryAlbumId, secondaryAlbumIds });
+}
+
+export const createAlbumWithAssets = async (albumName: string, assetIds: string[]) => {
+  return API.post(CREATE_ALBUM_PATH, { albumName, assetIds });
 }

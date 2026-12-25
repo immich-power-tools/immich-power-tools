@@ -1,5 +1,5 @@
 import { ASSET_PREVIEW_PATH, ASSET_SHARE_THUMBNAIL_PATH, ASSET_THUMBNAIL_PATH, ASSET_VIDEO_PATH } from "@/config/routes"
-import { IAsset, IAssetExif, IDeviceAsset } from "@/types/asset"
+import { IAsset, IDeviceAsset } from "@/types/asset"
 
 export const cleanUpAsset = (asset: IAsset): IAsset => {
   return {

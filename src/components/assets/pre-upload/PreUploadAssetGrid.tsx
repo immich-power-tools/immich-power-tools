@@ -10,10 +10,13 @@ import Lightbox from 'yet-another-react-lightbox';
 import { Gallery } from "react-grid-gallery";
 import Video from "yet-another-react-lightbox/plugins/video";
 import { useConfig } from '@/contexts/ConfigContext';
-import LazyGridImage from "@/components/ui/lazy-grid-image";
 import { useDevicePhotoSelectionContext } from "@/contexts/DevicePhotoSelectionContext";
 import PreUploadAssetState, { AssetStatus } from "./PreUploadAssetStatus";
 import { UploadItemStatus, useUploadContext } from "@/contexts/UploadContext"
+
+function GalleryThumbnail({ imageProps }: any) {
+  return <img {...imageProps} alt={imageProps.alt || ""} title="" />;
+}
 
 function PreUploadAssetGrid () {
   const [index, setIndex] = useState(-1);
@@ -189,7 +192,7 @@ function PreUploadAssetGrid () {
         images={images}
         onClick={handleClick}
         enableImageSelection={true}
-        thumbnailImageComponent={LazyGridImage}
+        thumbnailImageComponent={GalleryThumbnail}
         onSelect={handleSelect}
       />
     </div>
