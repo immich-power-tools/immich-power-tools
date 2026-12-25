@@ -9,5 +9,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const offset = Math.max(parseInt(String(req.query.offset || "0"), 10) || 0, 0);
   const sort = String(req.query.sort || "size");
   const dir = String(req.query.dir || "desc");
-  return res.status(200).json(await getReviewGroups(user.id, { sort, dir, limit, offset }));
+  const query = String(req.query.query || "");
+  const filter = String(req.query.filter || "all");
+  return res.status(200).json(await getReviewGroups(user.id, { sort, dir, limit, offset, query, filter }));
 }

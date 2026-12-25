@@ -62,7 +62,11 @@ async function namesFor(ownerId: string, ids: string[]): Promise<Record<string, 
   return out;
 }
 
-export async function getReviewGroups(ownerId: string, opts: { sort?: string; dir?: string; limit: number; offset: number }) {
+export interface ReviewPeopleSummary { personId: string; name: string; groups: number; faces: number }
+
+export async function getReviewGroups(ownerId: string, opts: {
+  sort?: string; dir?: string; limit: number; offset: number; query?: string; filter?: string;
+}) {
   await ensureFaceReviewTables();
   await syncSuggestions(ownerId, false);
 
@@ -73,7 +77,7 @@ export async function getReviewGroups(ownerId: string, opts: { sort?: string; di
     LEFT JOIN person p ON p."personGroupId" = f."personGroupId" AND p."ownerId" = ${ownerId}::uuid
     WHERE a."ownerId" = ${ownerId}::uuid AND a."deletedAt" IS NULL AND a.visibility <> 'locked'
       AND f."deletedAt" IS NULL AND f."isVisible" = true AND f."personGroupId" IS NOT NULL
-      AND COALESCE(p.name, '') = ''
+      AND COALESCE(p.name, '') = '' AND COALESCE(p."isHidden", false) = false
     GROUP BY f."personGroupId"`));
 
   const openSug = (await appDb.all(sql`
@@ -101,31 +105,53 @@ export async function getReviewGroups(ownerId: string, opts: { sort?: string; di
     clusterId: string; size: number; excluded: number;
     raw: { pid: string; n: number; md: number }[];
     noSuggestion: number;
+    withSuggestion: number;
+    majority: number;
+    majorityPersonId: string | null;
+    majorityName: string | null;
+    bestDistance: number | null;
   }
   const allGroups: GroupBase[] = unnamed.map((row: any) => {
     const raw = byGroup.get(row.clusterId) ?? [];
     const withSuggestion = raw.reduce((sum, x) => sum + x.n, 0);
     const excluded = excludedBy.get(row.clusterId) ?? 0;
+    const top = raw[0];
     return {
       clusterId: row.clusterId,
       size: Number(row.size),
       excluded,
       raw,
       noSuggestion: Math.max(0, Number(row.size) - withSuggestion - excluded),
+      withSuggestion,
+      majority: top?.n ?? 0,
+      majorityPersonId: top?.pid ?? null,
+      majorityName: top ? (allNames[top.pid] || null) : null,
+      bestDistance: top?.md ?? null,
     };
+  });
+
+  const q = String(opts.query || "").trim().toLowerCase();
+  const filter = String(opts.filter || "all");
+  const filtered = allGroups.filter((g) => {
+    if (q && !(g.majorityName || "").toLowerCase().includes(q)) return false;
+    if (filter === "suggested" && !g.raw.length) return false;
+    if (filter === "no-suggestion" && g.raw.length > 0) return false;
+    if (filter === "excluded" && g.excluded === 0) return false;
+    if (filter === "high" && !(g.bestDistance != null && g.bestDistance <= 0.35)) return false;
+    return true;
   });
 
   const sortKey = ["size", "suggestion", "best"].includes(String(opts.sort)) ? String(opts.sort) : "size";
   const sign = opts.dir === "asc" ? 1 : -1;
   const value = (g: GroupBase) =>
-    sortKey === "suggestion" ? g.raw[0]?.n ?? 0 : sortKey === "best" ? (g.raw[0]?.md ?? 99) : g.size;
-  allGroups.sort((a, b) => {
+    sortKey === "suggestion" ? g.majority : sortKey === "best" ? (g.bestDistance ?? 99) : g.size;
+  filtered.sort((a, b) => {
     if (sortKey === "best") return (value(a) - value(b)) * (sign === 1 ? 1 : -1) || b.size - a.size;
     return sign * (value(a) - value(b)) || b.size - a.size;
   });
 
-  const total = allGroups.length;
-  const page = allGroups.slice(opts.offset, opts.offset + opts.limit);
+  const total = filtered.length;
+  const page = filtered.slice(opts.offset, opts.offset + opts.limit);
   const cids = page.map((g) => g.clusterId);
 
   // Suggested-face representative (closest open suggestion) per group on this page.
@@ -175,25 +201,41 @@ export async function getReviewGroups(ownerId: string, opts: { sort?: string; di
 
   const groups: ReviewGroup[] = page.map((g) => {
     const top = g.raw[0];
-    const withSuggestion = g.raw.reduce((sum, x) => sum + x.n, 0);
     return {
       clusterId: g.clusterId,
       size: g.size,
-      majority: top?.n ?? 0,
-      withSuggestion,
+      majority: g.majority,
+      withSuggestion: g.withSuggestion,
       excluded: g.excluded,
       noSuggestion: g.noSuggestion,
-      majorityPersonId: top?.pid ?? null,
-      majorityName: top ? (allNames[top.pid] || null) : null,
-      majorityShare: top && withSuggestion > 0 ? top.n / withSuggestion : 0,
-      bestDistance: top?.md ?? null,
+      majorityPersonId: g.majorityPersonId,
+      majorityName: g.majorityName,
+      majorityShare: top && g.withSuggestion > 0 ? top.n / g.withSuggestion : 0,
+      bestDistance: g.bestDistance,
       breakdown: g.raw.map((x) => ({ personId: x.pid, name: allNames[x.pid] || "?", n: x.n })),
       rep: repBy.get(g.clusterId) ?? null,
       previewFaces: previewBy.get(g.clusterId) ?? [],
     };
   });
 
-  return { total, groups, names: allNames };
+  const byPerson = new Map<string, { groups: Set<string>; faces: number }>();
+  for (const r of openSug) {
+    const entry = byPerson.get(r.pid) ?? { groups: new Set<string>(), faces: 0 };
+    entry.groups.add(r.cid);
+    entry.faces += Number(r.n);
+    byPerson.set(r.pid, entry);
+  }
+  const peopleSummary: ReviewPeopleSummary[] = Array.from(byPerson.entries())
+    .map(([personId, v]) => ({
+      personId,
+      name: allNames[personId] || "Unknown",
+      groups: v.groups.size,
+      faces: v.faces,
+    }))
+    .sort((a, b) => b.faces - a.faces)
+    .slice(0, 8);
+
+  return { total, groups, names: allNames, peopleSummary };
 }
 
 export async function getLooseFaces(ownerId: string, opts: { limit: number; offset: number }) {
@@ -229,8 +271,9 @@ export async function getGroupDetail(ownerId: string, clusterId: string) {
   await ensureFaceReviewTables();
   await syncSuggestions(ownerId, false);
   const p = rowsOf(await db.execute(sql`
-    SELECT name FROM person WHERE "personGroupId" = ${clusterId}::uuid AND "ownerId" = ${ownerId}::uuid LIMIT 1`))[0];
-  if (!p || (p.name && p.name.length > 0)) return null;
+    SELECT name, "isHidden" AS hidden FROM person
+    WHERE "personGroupId" = ${clusterId}::uuid AND "ownerId" = ${ownerId}::uuid LIMIT 1`))[0];
+  if (!p || p.hidden || (p.name && p.name.length > 0)) return null;
 
   const live = rowsOf(await db.execute(sql`
     SELECT f.id::text AS "faceId", f."assetId"::text AS "assetId", f."personGroupId"::text AS "currentPersonId",

@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Ban, Check, EyeOff, History, Loader2, RefreshCw, ScanFace, Search, Trash2, Undo2, UserCheck, UserPlus, Users,
+  ArrowLeft, Ban, Check, EyeOff, History, Loader2, MoreHorizontal, RefreshCw, Search,
+  Undo2, UserCheck, UserPlus, Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AvatarFallback, AvatarImage, AvatarRoot } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -23,6 +26,14 @@ const errMsg = (e: any) => e?.error || e?.message || "Something went wrong";
 const matchPct = (distance: number | null | undefined) =>
   distance == null ? null : Math.max(0, Math.min(100, Math.round((1 - distance) * 100)));
 const faceCrop = (faceId: string) => `/api/faces/${faceId}/crop`;
+const isTypingTarget = (el: EventTarget | null) => {
+  const tag = (el as HTMLElement)?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el as HTMLElement)?.isContentEditable;
+};
+
+interface PeopleSummary { personId: string; name: string; groups: number; faces: number }
+type ActionTarget = { clusterId?: string; faceIds?: string[] };
+interface GroupDetail { cluster: { id: string; name: string }; total: number; faces: IReviewFace[] }
 
 function FaceCrop({ faceId, alt = "", className }: { faceId: string; alt?: string; className?: string }) {
   return (
@@ -44,25 +55,72 @@ function PersonAvatar({ id, name, className }: { id: string; name: string | null
   );
 }
 
-type ActionTarget = { clusterId?: string; faceIds?: string[] };
-interface GroupDetail { cluster: { id: string; name: string }; total: number; faces: IReviewFace[] }
+function RowMenu({
+  target, onAssignTo, onNewPerson, onHide, onDelete,
+}: {
+  target: ActionTarget;
+  onAssignTo: () => void;
+  onNewPerson: () => void;
+  onHide?: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="sm" variant="ghost" className="h-7 w-7 shrink-0 p-0"
+          onClick={(e) => e.stopPropagation()}
+          aria-label="More actions"
+        >
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenuItem onClick={onAssignTo}>
+          <UserCheck className="mr-2 h-3.5 w-3.5" /> Assign to…
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onNewPerson}>
+          <UserPlus className="mr-2 h-3.5 w-3.5" /> {target.clusterId ? "Name group" : "New person"}
+        </DropdownMenuItem>
+        {onHide && (
+          <DropdownMenuItem onClick={onHide}>
+            <EyeOff className="mr-2 h-3.5 w-3.5" /> Stranger
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onDelete} className="text-destructive focus:text-destructive">
+          <Ban className="mr-2 h-3.5 w-3.5" /> Not a face
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export default function UnnamedFacesReview() {
   const { exImmichUrl } = useConfig();
   const [scan, setScan] = useState<IScanProgress | null>(null);
   const [groups, setGroups] = useState<IReviewGroup[]>([]);
   const [groupsTotal, setGroupsTotal] = useState(0);
+  const [peopleSummary, setPeopleSummary] = useState<PeopleSummary[]>([]);
   const [loose, setLoose] = useState<IReviewFace[]>([]);
   const [looseTotal, setLooseTotal] = useState(0);
+
+  const [tab, setTab] = useState<"groups" | "loose">("groups");
   const [sort, setSort] = useState("size");
+  const [filter, setFilter] = useState("all");
+  const [queryInput, setQueryInput] = useState("");
+  const [query, setQuery] = useState("");
+
   const [loading, setLoading] = useState(false);
+  const [groupsLoading, setGroupsLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState<"groups" | "loose" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailVisible, setDetailVisible] = useState(120);
 
   const [picker, setPicker] = useState<ActionTarget | null>(null);
   const [persons, setPersons] = useState<INamedPerson[]>([]);
@@ -71,32 +129,47 @@ export default function UnnamedFacesReview() {
 
   const [newPerson, setNewPerson] = useState<ActionTarget | null>(null);
   const [newPersonName, setNewPersonName] = useState("");
-
   const [confirmDelete, setConfirmDelete] = useState<ActionTarget | null>(null);
-
   const [historyOpen, setHistoryOpen] = useState(false);
   const [logRows, setLogRows] = useState<IReviewLog[]>([]);
   const [logLoading, setLogLoading] = useState(false);
 
   const wasRunning = useRef(false);
-  const detailIdRef = useRef<string | null>(null);
-  detailIdRef.current = detailId;
+  const autoStarted = useRef(false);
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selectedId;
+  const groupsLengthRef = useRef(0);
+  groupsLengthRef.current = groups.length;
+  const looseLengthRef = useRef(0);
+  looseLengthRef.current = loose.length;
+
+  // Debounce the search input so typing doesn't hit the API on every keystroke.
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(queryInput), 250);
+    return () => clearTimeout(t);
+  }, [queryInput]);
 
   const loadGroups = useCallback(async (reset: boolean) => {
-    const offset = reset ? 0 : groups.length;
+    const offset = reset ? 0 : groupsLengthRef.current;
     const data = await API.get("/api/faces/review/groups", {
-      limit: 60, offset, sort, dir: sort === "best" ? "asc" : "desc",
+      limit: 60,
+      offset,
+      sort,
+      dir: sort === "best" ? "asc" : "desc",
+      query: query.trim() || undefined,
+      filter: filter === "all" ? undefined : filter,
     });
     setGroups((prev) => (reset ? data.groups : [...prev, ...data.groups]));
     setGroupsTotal(data.total);
-  }, [groups.length, sort]);
+    if (reset) setPeopleSummary(data.peopleSummary || []);
+  }, [sort, filter, query]);
 
   const loadLoose = useCallback(async (reset: boolean) => {
-    const offset = reset ? 0 : loose.length;
+    const offset = reset ? 0 : looseLengthRef.current;
     const data = await API.get("/api/faces/review/loose", { limit: 100, offset });
     setLoose((prev) => (reset ? data.faces : [...prev, ...data.faces]));
     setLooseTotal(data.total);
-  }, [loose.length]);
+  }, []);
 
   const loadDetail = useCallback(async (clusterId: string | null) => {
     if (!clusterId) { setDetail(null); return; }
@@ -106,7 +179,7 @@ export default function UnnamedFacesReview() {
       setDetail(data);
     } catch (e) {
       setDetail(null);
-      if ((e as any)?.status === 404) setDetailId(null);
+      if ((e as any)?.status === 404) setSelectedId(null);
     } finally {
       setDetailLoading(false);
     }
@@ -114,17 +187,26 @@ export default function UnnamedFacesReview() {
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadGroups(true), loadLoose(true)]);
-    if (detailIdRef.current) await loadDetail(detailIdRef.current);
+    if (selectedIdRef.current) await loadDetail(selectedIdRef.current);
   }, [loadGroups, loadLoose, loadDetail]);
 
   const pollScan = useCallback(async () => {
     try {
-      const p: IScanProgress = await API.get("/api/faces/review/scan");
+      let p: IScanProgress = await API.get("/api/faces/review/scan");
+      // First visit without a completed scan: start it automatically in the background.
+      if (!autoStarted.current && !p.running && !p.done) {
+        autoStarted.current = true;
+        try {
+          p = await API.post("/api/faces/review/scan", {});
+        } catch {
+          // keep the existing progress status if auto-start fails
+        }
+      }
       setScan(p);
       if (wasRunning.current && !p.running) await refreshAll();
       wasRunning.current = p.running;
     } catch {
-      // Surface scan errors through the UI only when the action itself fails.
+      // Scan errors are surfaced through the progress state.
     }
   }, [refreshAll]);
 
@@ -136,11 +218,14 @@ export default function UnnamedFacesReview() {
       .finally(() => setLoading(false));
   }, []);
 
+  const queryReady = useRef(false);
   useEffect(() => {
-    if (sort === "size" && groups.length === 0) return;
-    setGroups([]);
-    loadGroups(true).catch((e) => toast.error(errMsg(e)));
-  }, [sort]);
+    if (!queryReady.current) { queryReady.current = true; return; }
+    setGroupsLoading(true);
+    loadGroups(true)
+      .catch((e) => toast.error(errMsg(e)))
+      .finally(() => setGroupsLoading(false));
+  }, [sort, filter, query]);
 
   useEffect(() => {
     if (!scan?.running) return;
@@ -149,13 +234,14 @@ export default function UnnamedFacesReview() {
   }, [scan?.running, pollScan]);
 
   useEffect(() => {
-    if (detailId) {
+    if (selectedId) {
       setDetail(null);
-      loadDetail(detailId);
+      setDetailVisible(120);
+      loadDetail(selectedId);
     } else {
       setDetail(null);
     }
-  }, [detailId, loadDetail]);
+  }, [selectedId, loadDetail]);
 
   useEffect(() => {
     if (!picker) return;
@@ -178,21 +264,6 @@ export default function UnnamedFacesReview() {
     }
   };
 
-  const startScan = async (reset: boolean) => {
-    setBusy("scan");
-    try {
-      const p: IScanProgress = await API.post("/api/faces/review/scan", { reset });
-      if (reset) { setGroups([]); setLoose([]); }
-      setScan(p);
-      wasRunning.current = true;
-      toast.success(reset ? "Scan restarted" : "Scan started");
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const postAction = (payload: Record<string, any>) => API.post("/api/faces/review/action", payload);
 
   const undoLogs = async (logIds: number[]) => {
@@ -208,7 +279,15 @@ export default function UnnamedFacesReview() {
     }
   };
 
+  const closeIfSelected = (clusterId: string) => {
+    if (selectedIdRef.current === clusterId) {
+      selectedIdRef.current = null;
+      setSelectedId(null);
+    }
+  };
+
   const assignGroup = async (clusterId: string, personId?: string, personName?: string) => {
+    if (busy) return;
     setBusy(`assign-${clusterId}`);
     try {
       const r = await postAction({ action: "assign_group", clusterId, personId });
@@ -216,6 +295,7 @@ export default function UnnamedFacesReview() {
       const ok = results.filter((x) => x.ok).length;
       const logIds = results.map((x) => x.logId).filter(Boolean);
       if (ok > 0) {
+        closeIfSelected(clusterId);
         toast.success(`Assigned ${ok} face${ok === 1 ? "" : "s"}${personName ? ` to ${personName}` : ""}`, {
           action: logIds.length ? { label: "Undo", onClick: () => { void undoLogs(logIds); } } : undefined,
         });
@@ -232,6 +312,7 @@ export default function UnnamedFacesReview() {
   };
 
   const assignFaces = async (faceIds: string[], personId?: string, personName?: string) => {
+    if (busy) return;
     setBusy("assign-faces");
     try {
       const r = await postAction({ action: "assign", faceIds, personId });
@@ -261,8 +342,10 @@ export default function UnnamedFacesReview() {
     setBusy("new-person");
     try {
       if (newPerson.clusterId) {
-        const r = await postAction({ action: "name_group", clusterId: newPerson.clusterId, name });
+        const clusterId = newPerson.clusterId;
+        const r = await postAction({ action: "name_group", clusterId, name });
         if (r.ok) {
+          closeIfSelected(clusterId);
           toast.success(`Group named "${name}"`, {
             action: r.logId ? { label: "Undo", onClick: () => { void undoLogs([r.logId]); } } : undefined,
           });
@@ -300,6 +383,7 @@ export default function UnnamedFacesReview() {
     try {
       const r = await postAction({ action: "hide_group", clusterId });
       if (r.ok) {
+        closeIfSelected(clusterId);
         toast.success("Marked as stranger", {
           action: r.logId ? { label: "Undo", onClick: () => { void undoLogs([r.logId]); } } : undefined,
         });
@@ -315,6 +399,7 @@ export default function UnnamedFacesReview() {
   };
 
   const rejectFaces = async (faceIds: string[]) => {
+    if (busy) return;
     setBusy("reject");
     try {
       const r = await postAction({ action: "reject", faceIds });
@@ -351,9 +436,10 @@ export default function UnnamedFacesReview() {
     setBusy("delete");
     try {
       if (confirmDelete.clusterId) {
-        const r = await postAction({ action: "delete_group", clusterId: confirmDelete.clusterId });
+        const clusterId = confirmDelete.clusterId;
+        const r = await postAction({ action: "delete_group", clusterId });
         toast.success(`Removed ${r.deleted ?? 0} face detection${r.deleted === 1 ? "" : "s"} from Immich`);
-        setDetailId(null);
+        closeIfSelected(clusterId);
       } else if (confirmDelete.faceIds?.length) {
         const r = await postAction({ action: "delete_faces", faceIds: confirmDelete.faceIds });
         const ok = (r.results || []).filter((x: any) => x.ok).length;
@@ -379,138 +465,415 @@ export default function UnnamedFacesReview() {
     else if (picker.faceIds?.length) void assignFaces(picker.faceIds, p.id, p.name);
   };
 
-  const renderGroupActions = (g: IReviewGroup, compact = false) => (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {g.majorityPersonId && (
-        <Button
-          size="sm" className="h-7 px-2 text-xs"
-          disabled={busy === `assign-${g.clusterId}`}
-          onClick={() => assignGroup(g.clusterId, g.majorityPersonId!, g.majorityName || undefined)}
-        >
-          <Check className="mr-1 h-3.5 w-3.5" />
-          {compact ? "Assign" : `Assign to ${g.majorityName || "suggestion"}`}
-        </Button>
+  const anyDialogOpen = !!(picker || newPerson || confirmDelete || historyOpen);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (tab !== "groups" || anyDialogOpen || isTypingTarget(e.target)) return;
+      if (e.key === "j" || e.key === "k") {
+        if (!groups.length) return;
+        e.preventDefault();
+        const idx = groups.findIndex((g) => g.clusterId === selectedId);
+        const nextIdx = idx === -1
+          ? (e.key === "j" ? 0 : groups.length - 1)
+          : Math.max(0, Math.min(groups.length - 1, idx + (e.key === "j" ? 1 : -1)));
+        setSelectedId(groups[nextIdx].clusterId);
+      } else if (e.key === "Enter" && selectedId && !busy) {
+        const g = groups.find((x) => x.clusterId === selectedId);
+        if (g?.majorityPersonId) {
+          e.preventDefault();
+          void assignGroup(g.clusterId, g.majorityPersonId, g.majorityName || undefined);
+        }
+      } else if (e.key === "Escape" && selectedId) {
+        setSelectedId(null);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [tab, groups, selectedId, anyDialogOpen, busy]);
+
+  const selectedGroup = groups.find((g) => g.clusterId === selectedId) || null;
+
+  const openPicker = (target: ActionTarget) => setPicker(target);
+  const openNewPerson = (target: ActionTarget) => { setNewPerson(target); setNewPersonName(""); };
+
+  const groupPrimary = (g: IReviewGroup, compact = false) => (
+    g.majorityPersonId ? (
+      <Button
+        size="sm" className={cn("h-7 px-2 text-xs", compact && "h-8 px-3 text-sm")}
+        disabled={busy === `assign-${g.clusterId}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          void assignGroup(g.clusterId, g.majorityPersonId!, g.majorityName || undefined);
+        }}
+      >
+        {busy === `assign-${g.clusterId}`
+          ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+          : <Check className="mr-1 h-3.5 w-3.5" />}
+        {compact ? "Assign all" : "Assign"}
+      </Button>
+    ) : (
+      <Button
+        size="sm" variant="outline" className="h-7 px-2 text-xs"
+        onClick={(e) => { e.stopPropagation(); openPicker({ clusterId: g.clusterId }); }}
+      >
+        <UserCheck className="mr-1 h-3.5 w-3.5" /> Assign…
+      </Button>
+    )
+  );
+
+  const renderGroupsPane = () => (
+    <div className={cn("flex min-h-0 flex-1 flex-col", scan?.running && "opacity-60")}>
+      {peopleSummary.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-3 py-2">
+          <span className="shrink-0 text-[11px] text-muted-foreground">Suggested people</span>
+          {peopleSummary.map((p) => {
+            const active = query.trim().toLowerCase() === p.name.toLowerCase();
+            return (
+              <button
+                key={p.personId}
+                type="button"
+                onClick={() => {
+                  const next = active ? "" : p.name;
+                  setQueryInput(next);
+                  setQuery(next);
+                }}
+                className={cn(
+                  "flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs transition-colors hover:bg-muted",
+                  active && "border-primary bg-muted"
+                )}
+                title={`Filter groups suggesting ${p.name}`}
+              >
+                <PersonAvatar id={p.personId} name={p.name} className="h-4 w-4" />
+                <span className="max-w-[9rem] truncate">{p.name}</span>
+                <span className="text-[10px] text-muted-foreground">{p.groups}g · {p.faces}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
-      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setPicker({ clusterId: g.clusterId })}>
-        <UserCheck className="mr-1 h-3.5 w-3.5" /> Assign to…
-      </Button>
-      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => { setNewPerson({ clusterId: g.clusterId }); setNewPersonName(""); }}>
-        <UserPlus className="mr-1 h-3.5 w-3.5" /> New person
-      </Button>
-      <Tooltip content="Hide this group in Immich">
-        <Button
-          size="sm" variant="ghost" className="h-7 px-2 text-xs"
-          disabled={busy === `hide-${g.clusterId}`}
-          onClick={() => hideGroup(g.clusterId)}
-        >
-          <EyeOff className="mr-1 h-3.5 w-3.5" /> Stranger
-        </Button>
-      </Tooltip>
-      <Tooltip content="Soft-delete every face detection in this group. Photos stay.">
-        <Button
-          size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-          onClick={() => setConfirmDelete({ clusterId: g.clusterId })}
-        >
-          <Ban className="mr-1 h-3.5 w-3.5" /> Not a face
-        </Button>
-      </Tooltip>
+
+      <div className="flex min-h-0 flex-1">
+        {/* left list */}
+        <aside className={cn(
+          "flex min-w-0 flex-col border-r md:w-[400px] md:flex-none lg:w-[440px]",
+          selectedId ? "hidden md:flex" : "flex flex-1 md:flex-none"
+        )}>
+          <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground">
+            <span>{groupsTotal} group{groupsTotal === 1 ? "" : "s"}</span>
+            <span className="hidden md:inline">J/K navigate · Enter assign · Esc close</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {groupsLoading && groups.length === 0 ? (
+              <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+            ) : groups.length === 0 ? (
+              <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+                {query || filter !== "all" ? "No unnamed groups match these filters." : "No unnamed groups found."}
+              </div>
+            ) : (
+              <div className={cn("flex flex-col gap-1.5", groupsLoading && "opacity-60")}>
+                {groups.map((g) => {
+                  const pct = matchPct(g.bestDistance);
+                  const previews = g.previewFaces?.length ? g.previewFaces : g.rep ? [g.rep] : [];
+                  const selected = g.clusterId === selectedId;
+                  return (
+                    <div
+                      key={g.clusterId}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedId(g.clusterId)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedId(g.clusterId); } }}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2.5 rounded-lg border p-2 transition-colors hover:bg-muted/40",
+                        selected && "border-primary bg-muted/60 shadow-sm"
+                      )}
+                    >
+                      <div className="flex shrink-0 -space-x-2">
+                        {previews.slice(0, 3).map((f) => (
+                          <div key={f.faceId} className="h-9 w-9 overflow-hidden rounded-full border-2 border-background bg-muted">
+                            <FaceCrop faceId={f.faceId} alt="Face" />
+                          </div>
+                        ))}
+                        {g.size > 3 && (
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-background bg-muted text-[10px] font-medium">
+                            +{g.size - 3}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <span className="font-semibold">{g.size} face{g.size === 1 ? "" : "s"}</span>
+                          {g.excluded > 0 && <span className="text-[10px] text-muted-foreground">{g.excluded} excluded</span>}
+                          {g.noSuggestion > 0 && <span className="text-[10px] text-muted-foreground">{g.noSuggestion} no match</span>}
+                        </div>
+                        {g.majorityPersonId ? (
+                          <div className="flex items-center gap-1.5 text-xs">
+                            <PersonAvatar id={g.majorityPersonId} name={g.majorityName} className="h-4 w-4" />
+                            <span className="truncate font-medium">{g.majorityName || "Unknown"}</span>
+                            <span className="shrink-0 text-[10px] text-muted-foreground">
+                              {g.majority}/{g.withSuggestion}{pct != null ? ` · ${pct}%` : ""}
+                            </span>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-muted-foreground">No confident suggestion</p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                        {groupPrimary(g)}
+                        <RowMenu
+                          target={{ clusterId: g.clusterId }}
+                          onAssignTo={() => openPicker({ clusterId: g.clusterId })}
+                          onNewPerson={() => openNewPerson({ clusterId: g.clusterId })}
+                          onHide={() => hideGroup(g.clusterId)}
+                          onDelete={() => setConfirmDelete({ clusterId: g.clusterId })}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {groups.length > 0 && groups.length < groupsTotal && (
+              <Button
+                variant="ghost" size="sm" className="mt-2 w-full"
+                disabled={loadingMore === "groups"}
+                onClick={async () => {
+                  setLoadingMore("groups");
+                  try { await loadGroups(false); } catch (e) { toast.error(errMsg(e)); } finally { setLoadingMore(null); }
+                }}
+              >
+                {loadingMore === "groups" && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                Load more ({groupsTotal - groups.length} left)
+              </Button>
+            )}
+          </div>
+        </aside>
+
+        {/* right detail */}
+        <section className={cn(
+          "min-w-0 flex-1 flex-col",
+          selectedId ? "flex" : "hidden md:flex"
+        )}>
+          {!selectedId ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-muted-foreground">
+              <Users className="h-8 w-8 opacity-30" />
+              <p className="text-sm">Select a group to review its faces and suggested person.</p>
+            </div>
+          ) : detailLoading || !detail ? (
+            <div className="flex flex-1 items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 flex-col gap-2 border-b p-3">
+                <div className="flex items-start gap-2">
+                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0 md:hidden" onClick={() => setSelectedId(null)}>
+                    <ArrowLeft className="h-4 w-4" />
+                  </Button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-sm font-semibold">
+                      Unnamed group · {detail.total} face{detail.total === 1 ? "" : "s"}
+                      {selectedGroup?.excluded ? (
+                        <span className="text-xs font-normal text-muted-foreground">{selectedGroup.excluded} excluded</span>
+                      ) : null}
+                    </div>
+                    {selectedGroup?.majorityPersonId ? (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <span className="flex items-center gap-1.5">
+                          <PersonAvatar id={selectedGroup.majorityPersonId} name={selectedGroup.majorityName} className="h-5 w-5" />
+                          <span className="font-medium">{selectedGroup.majorityName || "Unknown"}</span>
+                          <span className="text-muted-foreground">
+                            {selectedGroup.majority}/{selectedGroup.withSuggestion}
+                            {matchPct(selectedGroup.bestDistance) != null ? ` · ${matchPct(selectedGroup.bestDistance)}%` : ""}
+                          </span>
+                        </span>
+                        {selectedGroup.breakdown.length > 1 && (
+                          <span className="truncate text-[11px] text-muted-foreground">
+                            {selectedGroup.breakdown.slice(0, 4).map((b) => `${b.name} (${b.n})`).join(" · ")}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-1 text-xs text-muted-foreground">No confident suggestion.</p>
+                    )}
+                  </div>
+                  {selectedGroup && (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {groupPrimary(selectedGroup, true)}
+                      <RowMenu
+                        target={{ clusterId: selectedGroup.clusterId }}
+                        onAssignTo={() => openPicker({ clusterId: selectedGroup.clusterId })}
+                        onNewPerson={() => openNewPerson({ clusterId: selectedGroup.clusterId })}
+                        onHide={() => hideGroup(selectedGroup.clusterId)}
+                        onDelete={() => setConfirmDelete({ clusterId: selectedGroup.clusterId })}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+                  {detail.faces.slice(0, detailVisible).map((f) => {
+                    const pct = matchPct(f.distance);
+                    return (
+                      <div key={f.faceId} className={cn("flex flex-col gap-1.5 rounded-lg border p-2", f.excluded && "opacity-60")}>
+                        <div className="relative aspect-square overflow-hidden rounded-md bg-muted">
+                          {exImmichUrl ? (
+                            <a href={`${exImmichUrl}/photos/${f.assetId}`} target="_blank" rel="noopener noreferrer" className="block h-full w-full">
+                              <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Face"} />
+                            </a>
+                          ) : (
+                            <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Face"} />
+                          )}
+                          {f.excluded && (
+                            <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">Excluded</span>
+                          )}
+                        </div>
+                        <div className="min-h-[1.75rem] text-[11px]">
+                          {f.suggestedPersonId ? (
+                            <span className="line-clamp-2">
+                              <span className="font-medium">{f.suggestedName || "Unknown"}</span>
+                              {pct != null && <span className="text-muted-foreground"> · {pct}%</span>}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">No suggestion</span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {f.excluded ? (
+                            <Button size="sm" variant="outline" className="h-6 px-1.5 text-[10px]" onClick={() => setExcluded([f.faceId], true)}>
+                              Include
+                            </Button>
+                          ) : (
+                            <Button size="sm" variant="outline" className="h-6 px-1.5 text-[10px]" onClick={() => setExcluded([f.faceId], false)}>
+                              Exclude
+                            </Button>
+                          )}
+                          {f.suggestedPersonId && (
+                            <Button
+                              size="sm" className="h-6 px-1.5 text-[10px]"
+                              disabled={busy === "assign-faces"}
+                              onClick={() => assignFaces([f.faceId], f.suggestedPersonId!, f.suggestedName || undefined)}
+                            >
+                              Assign
+                            </Button>
+                          )}
+                          <Button
+                            size="sm" variant="ghost" className="h-6 px-1.5 text-[10px] text-destructive hover:text-destructive"
+                            onClick={() => setConfirmDelete({ faceIds: [f.faceId] })}
+                          >
+                            Not a face
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {detail.faces.length > detailVisible && (
+                  <Button
+                    variant="ghost" size="sm" className="mt-3 w-full"
+                    onClick={() => setDetailVisible((v) => v + 120)}
+                  >
+                    Show more faces ({detail.faces.length - detailVisible} left)
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 
-  const renderLooseFace = (f: IReviewFace) => {
-    const pct = matchPct(f.distance);
-    return (
-      <div key={f.faceId} className="flex flex-col gap-2 rounded-xl border bg-card p-2">
-        <div className="relative aspect-square overflow-hidden rounded-md bg-muted">
-          {exImmichUrl ? (
-            <a href={`${exImmichUrl}/photos/${f.assetId}`} target="_blank" rel="noopener noreferrer" className="block h-full w-full">
-              <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Unnamed face"} />
-            </a>
-          ) : (
-            <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Unnamed face"} />
-          )}
-          {f.excluded && (
-            <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">Excluded</span>
-          )}
+  const renderLoosePane = () => (
+    <div className={cn("min-h-0 flex-1 overflow-y-auto p-3", scan?.running && "opacity-60")}>
+      {loose.length === 0 ? (
+        <div className="py-12 text-center text-sm text-muted-foreground">No loose faces with suggestions.</div>
+      ) : (
+        <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" }}>
+          {loose.map((f) => {
+            const pct = matchPct(f.distance);
+            return (
+              <div key={f.faceId} className={cn("flex flex-col gap-1.5 rounded-xl border bg-card p-2", f.excluded && "opacity-60")}>
+                <div className="relative aspect-square overflow-hidden rounded-md bg-muted">
+                  {exImmichUrl ? (
+                    <a href={`${exImmichUrl}/photos/${f.assetId}`} target="_blank" rel="noopener noreferrer" className="block h-full w-full">
+                      <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Unnamed face"} />
+                    </a>
+                  ) : (
+                    <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Unnamed face"} />
+                  )}
+                  {f.excluded && (
+                    <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">Excluded</span>
+                  )}
+                  <div className="absolute right-1 top-1 rounded-full bg-black/40 text-white opacity-80 hover:opacity-100">
+                    <RowMenu
+                      target={{ faceIds: [f.faceId] }}
+                      onAssignTo={() => openPicker({ faceIds: [f.faceId] })}
+                      onNewPerson={() => openNewPerson({ faceIds: [f.faceId] })}
+                      onHide={() => rejectFaces([f.faceId])}
+                      onDelete={() => setConfirmDelete({ faceIds: [f.faceId] })}
+                    />
+                  </div>
+                </div>
+                <div className="min-h-[2.25rem] text-xs">
+                  {f.suggestedPersonId ? (
+                    <div className="flex items-center gap-1.5">
+                      <PersonAvatar id={f.suggestedPersonId} name={f.suggestedName} className="h-4 w-4" />
+                      <span className="truncate">
+                        <span className="font-medium">{f.suggestedName || "Unknown"}</span>
+                        {pct != null && <span className="text-muted-foreground"> · {pct}%</span>}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">No suggestion</span>
+                  )}
+                </div>
+                {f.suggestedPersonId && (
+                  <Button
+                    size="sm" className="h-7 px-2 text-xs"
+                    disabled={busy === "assign-faces"}
+                    onClick={() => assignFaces([f.faceId], f.suggestedPersonId!, f.suggestedName || undefined)}
+                  >
+                    <Check className="mr-1 h-3.5 w-3.5" /> Assign
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <div className="min-h-[2.5rem] text-xs">
-          {f.suggestedPersonId ? (
-            <div className="flex items-center gap-1.5">
-              <PersonAvatar id={f.suggestedPersonId} name={f.suggestedName} className="h-5 w-5" />
-              <span className="truncate">
-                <span className="font-medium">{f.suggestedName || "Unknown"}</span>
-                {pct != null && <span className="text-muted-foreground"> · {pct}%</span>}
-              </span>
-            </div>
-          ) : (
-            <span className="text-muted-foreground">No suggestion</span>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {f.suggestedPersonId && (
-            <Button
-              size="sm" className="h-7 px-2 text-xs"
-              disabled={busy === "assign-faces"}
-              onClick={() => assignFaces([f.faceId], f.suggestedPersonId!, f.suggestedName || undefined)}
-            >
-              <Check className="mr-1 h-3.5 w-3.5" /> Assign
-            </Button>
-          )}
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setPicker({ faceIds: [f.faceId] })}>
-            Assign to…
-          </Button>
-          <Tooltip content="Mark as stranger (tool only)">
-            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => rejectFaces([f.faceId])}>
-              <UserPlus className="h-3.5 w-3.5" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Not a face: delete detection in Immich">
-            <Button
-              size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive hover:text-destructive"
-              onClick={() => setConfirmDelete({ faceIds: [f.faceId] })}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
-    );
-  };
+      )}
+      {loose.length > 0 && loose.length < looseTotal && (
+        <Button
+          variant="ghost" size="sm" className="mt-3 w-full"
+          disabled={loadingMore === "loose"}
+          onClick={async () => {
+            setLoadingMore("loose");
+            try { await loadLoose(false); } catch (e) { toast.error(errMsg(e)); } finally { setLoadingMore(null); }
+          }}
+        >
+          {loadingMore === "loose" && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+          Load more faces ({looseTotal - loose.length} left)
+        </Button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="flex flex-1 flex-col">
-      {/* Toolbar */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-3 backdrop-blur-sm">
-        <Button
-          size="sm"
-          onClick={() => startScan(!!scan?.done)}
-          disabled={scan?.running || busy === "scan"}
-        >
-          {scan?.running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <ScanFace className="mr-1.5 h-4 w-4" />}
-          {scan?.running ? "Scanning…" : scan?.done ? "Rescan" : "Scan unnamed faces"}
-        </Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* toolbar */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2.5">
         {scan?.running && (
-          <span className="text-xs text-muted-foreground">
-            Checked {scan.scanned.toLocaleString()} faces · {scan.stored.toLocaleString()} suggestions
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Scanning faces… {scan.scanned.toLocaleString()} checked · {scan.stored.toLocaleString()} suggestions
           </span>
         )}
         {!scan?.running && scan?.done && (
           <span className="text-xs text-muted-foreground">
-            Last scan: {scan.scanned.toLocaleString()} faces, {scan.stored.toLocaleString()} suggestions
+            {scan.scanned.toLocaleString()} faces checked · {scan.stored.toLocaleString()} suggestions
           </span>
         )}
         {scan?.error && <span className="text-xs text-destructive">{scan.error}</span>}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Select value={sort} onValueChange={setSort}>
-            <SelectTrigger className="h-8 w-44 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="size">Largest groups</SelectItem>
-              <SelectItem value="suggestion">Most suggestions</SelectItem>
-              <SelectItem value="best">Best match first</SelectItem>
-            </SelectContent>
-          </Select>
+        <div className="ml-auto flex items-center gap-1">
           <Tooltip content="Refresh">
             <Button
               size="sm" variant="ghost" className="h-8 w-8 p-0"
@@ -531,215 +894,71 @@ export default function UnnamedFacesReview() {
       </div>
 
       {scan?.running && (
-        <div className="h-1 w-full overflow-hidden bg-muted">
+        <div className="h-1 w-full shrink-0 overflow-hidden bg-muted">
           <div className="h-full w-1/3 animate-pulse bg-primary" />
         </div>
       )}
+
+      {/* tabs + group filters */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
+        <div className="flex items-center gap-0.5 rounded-md border p-0.5">
+          <Button
+            size="sm" variant={tab === "groups" ? "secondary" : "ghost"}
+            className="h-7 px-2.5 text-xs"
+            onClick={() => setTab("groups")}
+          >
+            Groups <span className="ml-1 text-[10px] text-muted-foreground">{groupsTotal}</span>
+          </Button>
+          <Button
+            size="sm" variant={tab === "loose" ? "secondary" : "ghost"}
+            className="h-7 px-2.5 text-xs"
+            onClick={() => setTab("loose")}
+          >
+            Loose faces <span className="ml-1 text-[10px] text-muted-foreground">{looseTotal}</span>
+          </Button>
+        </div>
+        {tab === "groups" && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                className="h-8 w-44 pl-7 text-xs"
+                placeholder="Filter suggested person…"
+                value={queryInput}
+                onChange={(e) => setQueryInput(e.target.value)}
+              />
+            </div>
+            <Select value={filter} onValueChange={setFilter}>
+              <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All groups</SelectItem>
+                <SelectItem value="suggested">With suggestion</SelectItem>
+                <SelectItem value="high">High confidence</SelectItem>
+                <SelectItem value="excluded">Has excluded</SelectItem>
+                <SelectItem value="no-suggestion">No suggestion</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={sort} onValueChange={setSort}>
+              <SelectTrigger className="h-8 w-36 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="size">Largest groups</SelectItem>
+                <SelectItem value="suggestion">Most suggestions</SelectItem>
+                <SelectItem value="best">Best match first</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
 
       {loading ? (
         <div className="flex flex-1 items-center justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
       ) : errorMessage ? (
         <div className="p-4 text-sm text-destructive">{errorMessage}</div>
+      ) : tab === "groups" ? (
+        renderGroupsPane()
       ) : (
-        <div className="flex flex-col gap-6 p-4">
-          {!scan?.done && groups.length === 0 && loose.length === 0 && (
-            <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-              Run a scan to find unnamed faces that look like your named people.
-            </div>
-          )}
-
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-sm font-semibold">Unnamed groups</h2>
-              <span className="text-xs text-muted-foreground">{groupsTotal}</span>
-            </div>
-            {groups.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No unnamed groups found.</p>
-            ) : (
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {groups.map((g) => {
-                  const pct = matchPct(g.bestDistance);
-                  const previews = g.previewFaces?.length ? g.previewFaces : g.rep ? [g.rep] : [];
-                  return (
-                    <div key={g.clusterId} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          className="flex items-center gap-1.5 text-sm font-semibold hover:underline"
-                          onClick={() => setDetailId(g.clusterId)}
-                        >
-                          <Users className="h-3.5 w-3.5" />
-                          {g.size} face{g.size === 1 ? "" : "s"}
-                        </button>
-                        <div className="flex items-center gap-1">
-                          {g.excluded > 0 && <Badge variant="outline" className="text-[10px]">Excluded {g.excluded}</Badge>}
-                          {g.noSuggestion > 0 && <Badge variant="outline" className="text-[10px]">No match {g.noSuggestion}</Badge>}
-                        </div>
-                      </div>
-                      <div className="flex gap-1 overflow-hidden">
-                        {previews.slice(0, 6).map((f) => (
-                          <button
-                            key={f.faceId}
-                            type="button"
-                            onClick={() => setDetailId(g.clusterId)}
-                            className="h-12 w-12 flex-none overflow-hidden rounded-md bg-muted"
-                            title="Review group faces"
-                          >
-                            <FaceCrop faceId={f.faceId} alt="Face" />
-                          </button>
-                        ))}
-                      </div>
-                      {g.majorityPersonId ? (
-                        <div className="flex flex-col gap-1 text-xs">
-                          <div className="flex items-center gap-1.5">
-                            <PersonAvatar id={g.majorityPersonId} name={g.majorityName} className="h-5 w-5" />
-                            <span className="font-medium">{g.majorityName || "Unknown"}</span>
-                            <span className="text-muted-foreground">
-                              {g.majority}/{g.withSuggestion} faces{pct != null ? ` · ${pct}%` : ""}
-                            </span>
-                          </div>
-                          {g.breakdown.length > 1 && (
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {g.breakdown.slice(0, 3).map((b) => `${b.name} (${b.n})`).join(" · ")}
-                            </p>
-                          )}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">No confident suggestion yet.</p>
-                      )}
-                      {renderGroupActions(g)}
-                      <Button size="sm" variant="ghost" className="h-7 w-fit px-2 text-xs" onClick={() => setDetailId(g.clusterId)}>
-                        Review individual faces
-                      </Button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-            {groups.length > 0 && groups.length < groupsTotal && (
-              <Button
-                variant="ghost" size="sm"
-                disabled={loadingMore === "groups"}
-                onClick={async () => {
-                  setLoadingMore("groups");
-                  try { await loadGroups(false); } catch (e) { toast.error(errMsg(e)); } finally { setLoadingMore(null); }
-                }}
-              >
-                {loadingMore === "groups" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
-                Load more groups ({groupsTotal - groups.length} left)
-              </Button>
-            )}
-          </section>
-
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <ScanFace className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-sm font-semibold">Loose faces</h2>
-              <span className="text-xs text-muted-foreground">{looseTotal}</span>
-            </div>
-            {loose.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No loose faces with suggestions.</p>
-            ) : (
-              <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
-                {loose.map(renderLooseFace)}
-              </div>
-            )}
-            {loose.length > 0 && loose.length < looseTotal && (
-              <Button
-                variant="ghost" size="sm"
-                disabled={loadingMore === "loose"}
-                onClick={async () => {
-                  setLoadingMore("loose");
-                  try { await loadLoose(false); } catch (e) { toast.error(errMsg(e)); } finally { setLoadingMore(null); }
-                }}
-              >
-                {loadingMore === "loose" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
-                Load more faces ({looseTotal - loose.length} left)
-              </Button>
-            )}
-          </section>
-        </div>
+        renderLoosePane()
       )}
-
-      {/* Group detail */}
-      <Dialog open={!!detailId} onOpenChange={(open) => { if (!open) setDetailId(null); }}>
-        <DialogContent className="max-h-[88vh] max-w-5xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Review unnamed group{detail ? ` · ${detail.total} faces` : ""}</DialogTitle>
-            <DialogDescription>
-              Assign or remove individual faces, or apply a group-level action. Excluded faces are skipped by group actions.
-            </DialogDescription>
-          </DialogHeader>
-          {detailLoading || !detail ? (
-            <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {(() => {
-                const g = groups.find((x) => x.clusterId === detail.cluster.id);
-                return g ? renderGroupActions(g, true) : null;
-              })()}
-              <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(135px, 1fr))" }}>
-                {detail.faces.map((f) => {
-                  const pct = matchPct(f.distance);
-                  return (
-                    <div key={f.faceId} className={cn("flex flex-col gap-1.5 rounded-lg border p-2", f.excluded && "opacity-60")}>
-                      <div className="relative aspect-square overflow-hidden rounded-md bg-muted">
-                        {exImmichUrl ? (
-                          <a href={`${exImmichUrl}/photos/${f.assetId}`} target="_blank" rel="noopener noreferrer" className="block h-full w-full">
-                            <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Face"} />
-                          </a>
-                        ) : (
-                          <FaceCrop faceId={f.faceId} alt={f.suggestedName || "Face"} />
-                        )}
-                        {f.excluded && (
-                          <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">Excluded</span>
-                        )}
-                      </div>
-                      <div className="min-h-[1.75rem] text-[11px]">
-                        {f.suggestedPersonId ? (
-                          <span className="line-clamp-2">
-                            <span className="font-medium">{f.suggestedName || "Unknown"}</span>
-                            {pct != null && <span className="text-muted-foreground"> · {pct}%</span>}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">No suggestion</span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {f.excluded ? (
-                          <Button size="sm" variant="outline" className="h-6 px-1.5 text-[10px]" onClick={() => setExcluded([f.faceId], true)}>
-                            Include
-                          </Button>
-                        ) : (
-                          <Button size="sm" variant="outline" className="h-6 px-1.5 text-[10px]" onClick={() => setExcluded([f.faceId], false)}>
-                            Exclude
-                          </Button>
-                        )}
-                        {f.suggestedPersonId && (
-                          <Button
-                            size="sm" className="h-6 px-1.5 text-[10px]"
-                            disabled={busy === "assign-faces"}
-                            onClick={() => assignFaces([f.faceId], f.suggestedPersonId!, f.suggestedName || undefined)}
-                          >
-                            Assign
-                          </Button>
-                        )}
-                        <Button
-                          size="sm" variant="ghost" className="h-6 px-1.5 text-[10px] text-destructive hover:text-destructive"
-                          onClick={() => setConfirmDelete({ faceIds: [f.faceId] })}
-                        >
-                          Not a face
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
 
       {/* Person picker */}
       <Dialog open={!!picker} onOpenChange={(open) => { if (!open) setPicker(null); }}>
@@ -841,7 +1060,9 @@ export default function UnnamedFacesReview() {
             ) : logRows.map((row) => (
               <div key={row.id} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-xs">
                 <div className="min-w-0">
-                  <p className="font-medium capitalize">{row.action.replace("-", " ")} <span className={row.ok ? "text-emerald-600" : "text-destructive"}>{row.ok ? "" : "failed"}</span></p>
+                  <p className="font-medium capitalize">
+                    {row.action.replace("-", " ")} <span className={row.ok ? "text-emerald-600" : "text-destructive"}>{row.ok ? "" : "failed"}</span>
+                  </p>
                   <p className="truncate text-muted-foreground">
                     {new Date(row.ts).toLocaleString()} · {row.fromName || "unnamed"}
                     {row.toName ? ` → ${row.toName}` : ""}
