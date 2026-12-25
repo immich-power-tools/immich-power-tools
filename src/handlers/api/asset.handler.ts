@@ -2,10 +2,8 @@ import {
   ASSET_ALBUMS_BY_ASSETS_PATH,
   ASSET_GEO_HEATMAP_PATH,
   LIST_EMPTY_VIDEOS_PATH,
-  LIST_MISSING_LOCATION_ALBUMS_PATH,
-  LIST_MISSING_LOCATION_ASSETS_PATH,
-  LIST_MISSING_LOCATION_DATES_PATH,
   LIST_LOCATION_MANAGER_ASSETS_PATH,
+  LIST_LOCATION_MANAGER_GROUPS_PATH,
   UPDATE_ASSETS_PATH,
   LIST_DUPLICATES_PATH,
   LIST_ORPHAN_ASSETS_PATH,
@@ -14,40 +12,12 @@ import { cleanUpAsset } from "@/helpers/asset.helper";
 import API from "@/lib/api";
 import { IAsset } from "@/types/asset";
 
-interface IMissingAssetAlbumsFilters {
-  startDate?: string;
-  endDate?: string;
-  sortBy?: string;
-  sortOrder?: string;
-}
 export interface IMissingLocationDatesResponse {
   label: string;
   asset_count: number;
   value: string;
   createdAt?: string;
 }
-
-
-export const listMissingLocationDates = async (
-  filters: IMissingAssetAlbumsFilters
-): Promise<IMissingLocationDatesResponse[]> => {
-  return API.get(LIST_MISSING_LOCATION_DATES_PATH, filters);
-};
-
-export const listMissingLocationAlbums = async (
-  filters: IMissingAssetAlbumsFilters
-): Promise<IMissingLocationDatesResponse[]> => {
-  return API.get(LIST_MISSING_LOCATION_ALBUMS_PATH, filters);
-};
-
-export const listMissingLocationAssets = async (
-  filters: IMissingAssetAlbumsFilters
-): Promise<IAsset[]> => {
-  return API.get(LIST_MISSING_LOCATION_ASSETS_PATH, filters).then((assets) =>
-    assets.map(cleanUpAsset)
-  );
-};
-
 
 export interface ILocationManagerFilters {
   albumId?: string;
@@ -72,6 +42,23 @@ export const listLocationManagerAssets = async (
     ...res,
     assets: res.assets.map(cleanUpAsset),
   }));
+};
+
+export interface ILocationManagerGroupFilters {
+  groupBy?: "date" | "album";
+  sortBy?: "date" | "asset_count" | "name";
+  sortOrder?: "asc" | "desc";
+}
+
+export interface ILocationManagerGroupsResponse {
+  total: number;
+  rows: IMissingLocationDatesResponse[];
+}
+
+export const listLocationManagerGroups = async (
+  filters: ILocationManagerGroupFilters
+): Promise<ILocationManagerGroupsResponse> => {
+  return API.get(LIST_LOCATION_MANAGER_GROUPS_PATH, filters);
 };
 
 

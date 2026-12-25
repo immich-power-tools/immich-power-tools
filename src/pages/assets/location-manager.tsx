@@ -3,6 +3,9 @@ import AlbumDropdown from "@/components/shared/AlbumDropdown";
 import Header from "@/components/shared/Header";
 import PageLayout from "@/components/layouts/PageLayout";
 import FavoritesSheet from "@/components/location-manager/FavoritesSheet";
+import MissingLocationQueue, { QueueGroupBy, QueueSortBy } from "@/components/location-manager/MissingLocationQueue";
+import TagMissingLocationDialog from "@/components/assets/missing-location/TagMissingLocationDialog/TagMissingLocationDialog";
+import AssetOffsetDialog from "@/components/assets/assets-options/AssetOffsetDialog";
 import LocationSearchBox from "@/components/location-manager/LocationSearchBox";
 import { useLocationFavorites } from "@/components/location-manager/useLocationFavorites";
 import { AlertDialog, IAlertDialogActions } from "@/components/ui/alert-dialog";
@@ -27,11 +30,15 @@ import PhotoSelectionContext, {
   IPhotoSelectionContext,
 } from "@/contexts/PhotoSelectionContext";
 import {
+  deleteAssets,
   ILocationManagerAssetsResponse,
+  IMissingLocationDatesResponse,
   listLocationManagerAssets,
+  listLocationManagerGroups,
   updateAssets,
 } from "@/handlers/api/asset.handler";
 import { LOCATION_MANAGER_PAGE_SIZE } from "@/config/constants/location-manager";
+import type { IPlace } from "@/types/common";
 import { ILocationFavorite } from "@/handlers/api/locationFavorite.handler";
 import {
   coordsEqual,
@@ -58,6 +65,7 @@ import {
   SortAsc,
   SortDesc,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -164,6 +172,16 @@ export default function LocationManager() {
   const favoritesState = useLocationFavorites();
   const { favorites } = favoritesState;
 
+  // Missing-location queue absorbed from the old Missing Locations page.
+  const [queueGroupBy, setQueueGroupBy] = useState<QueueGroupBy>("date");
+  const [queueSortBy, setQueueSortBy] = useState<QueueSortBy>("date");
+  const [queueSortOrder, setQueueSortOrder] = useState<"asc" | "desc">("desc");
+  const [queueRows, setQueueRows] = useState<IMissingLocationDatesResponse[]>([]);
+  const [queueTotal, setQueueTotal] = useState<number | null>(null);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [queueRefreshTick, setQueueRefreshTick] = useState(0);
+  const refreshQueue = () => setQueueRefreshTick((n) => n + 1);
+
   const setFilters = (patch: Record<string, string | undefined>) => {
     const next: Record<string, any> = { ...router.query, ...patch };
     Object.keys(next).forEach((k) => {
@@ -174,6 +192,47 @@ export default function LocationManager() {
       undefined,
       { shallow: true }
     );
+  };
+
+  useEffect(() => {
+    let alive = true;
+    setQueueLoading(true);
+    listLocationManagerGroups({ groupBy: queueGroupBy, sortBy: queueSortBy, sortOrder: queueSortOrder })
+      .then((res) => {
+        if (!alive) return;
+        setQueueRows(res.rows || []);
+        setQueueTotal(res.total ?? 0);
+      })
+      .catch(() => {
+        /* queue refresh is best-effort; main grid shows its own error */
+      })
+      .finally(() => {
+        if (alive) setQueueLoading(false);
+      });
+    return () => { alive = false; };
+  }, [queueGroupBy, queueSortBy, queueSortOrder, queueRefreshTick]);
+
+  const handleQueueGroupBy = (value: QueueGroupBy) => {
+    setQueueGroupBy(value);
+    setQueueSortBy(value === "date" ? "date" : "asset_count");
+    setQueueSortOrder("desc");
+  };
+
+  const handleQueueSortBy = (value: QueueSortBy) => {
+    setQueueSortBy(value);
+    setQueueSortOrder(value === "asset_count" ? "desc" : "asc");
+  };
+
+  const selectAllMissing = () => setFilters({
+    gpsStatus: "notSet", albumId: undefined, dateFrom: undefined, dateTo: undefined,
+  });
+
+  const selectMissingBucket = (row: IMissingLocationDatesResponse) => {
+    if (queueGroupBy === "album") {
+      setFilters({ gpsStatus: "notSet", albumId: row.value, dateFrom: undefined, dateTo: undefined });
+    } else {
+      setFilters({ gpsStatus: "notSet", dateFrom: row.value, dateTo: row.value, albumId: undefined });
+    }
   };
 
   // Warm the next page in the background so a forward step is instant. Stored
@@ -362,6 +421,7 @@ export default function LocationManager() {
       toast.success(
         `Restored the previous location of ${entries.length} ${entries.length === 1 ? "photo" : "photos"}`
       );
+      refreshQueue();
     } catch {
       toast.error("Failed to undo");
     } finally {
@@ -369,8 +429,8 @@ export default function LocationManager() {
     }
   };
 
-  const applyCoordinates = async (ids: string[], coords: ILatLng) => {
-    if (ids.length === 0) return;
+  const applyCoordinates = async (ids: string[], coords: ILatLng): Promise<boolean> => {
+    if (ids.length === 0) return false;
     setSaving(true);
     const idSet = new Set(ids);
     // Snapshot previous coordinates for Undo before overwriting.
@@ -424,10 +484,47 @@ export default function LocationManager() {
             ? { label: "Undo", onClick: () => undoApply(previous) }
             : undefined,
       });
+      refreshQueue();
+      return true;
     } catch {
       toast.error("Failed to update location");
+      return false;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTagSubmit = async (place: IPlace) => {
+    const coords = { lat: Number(place.latitude), lng: Number(place.longitude) };
+    if (!Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
+      toast.error("Invalid coordinates");
+      return;
+    }
+    const ok = await applyCoordinates([...selectedIds], coords);
+    if (ok) updateContext({ selectedIds: [] });
+  };
+
+  const handleOffsetComplete = async () => {
+    updateContext({ selectedIds: [] });
+    prefetchRef.current = null;
+    await loadPage(page);
+    refreshQueue();
+  };
+
+  const handleDeleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    try {
+      await deleteAssets(ids, { force: false });
+      toast.success(`Moved ${ids.length} photo${ids.length === 1 ? "" : "s"} to Immich trash`);
+      setTotal((t) => (t == null ? t : Math.max(0, t - ids.length)));
+      updateContext({ selectedIds: [] });
+      prefetchRef.current = null;
+      const reloaded = await loadPage(page);
+      if (reloaded && reloaded.assets.length === 0 && page > 1) await loadPage(page - 1);
+      refreshQueue();
+    } catch {
+      toast.error("Failed to move photos to trash");
     }
   };
 
@@ -704,7 +801,7 @@ export default function LocationManager() {
       <Header
         leftComponent={
           <div className="flex items-baseline gap-2">
-            <span>GPS Manager</span>
+            <span>Locations</span>
             {total != null && (
               <span className="text-xs font-normal text-muted-foreground whitespace-nowrap">
                 {total.toLocaleString()}{" "}
@@ -814,7 +911,37 @@ export default function LocationManager() {
           className="flex flex-col lg:flex-row"
           style={{ height: "calc(100vh - 60px)" }}
         >
+          <MissingLocationQueue
+            variant="sidebar"
+            rows={queueRows}
+            total={queueTotal}
+            loading={queueLoading}
+            groupBy={queueGroupBy}
+            sortBy={queueSortBy}
+            sortOrder={queueSortOrder}
+            active={{ gpsStatus, albumId, dateFrom, dateTo }}
+            onGroupByChange={handleQueueGroupBy}
+            onSortByChange={handleQueueSortBy}
+            onSortOrderChange={setQueueSortOrder}
+            onSelectAll={selectAllMissing}
+            onSelectBucket={selectMissingBucket}
+          />
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            <MissingLocationQueue
+              variant="bar"
+              rows={queueRows}
+              total={queueTotal}
+              loading={queueLoading}
+              groupBy={queueGroupBy}
+              sortBy={queueSortBy}
+              sortOrder={queueSortOrder}
+              active={{ gpsStatus, albumId, dateFrom, dateTo }}
+              onGroupByChange={handleQueueGroupBy}
+              onSortByChange={handleQueueSortBy}
+              onSortOrderChange={setQueueSortOrder}
+              onSelectAll={selectAllMissing}
+              onSelectBucket={selectMissingBucket}
+            />
             {/* Always visible — never hidden by selection state. */}
             <div className="shrink-0 border-b bg-background px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
@@ -860,9 +987,23 @@ export default function LocationManager() {
                   Deselect all
                 </Button>
                 {selectedIds.length > 0 && (
-                  <p className="text-sm text-muted-foreground whitespace-nowrap">
-                    {selectedIds.length} Selected
-                  </p>
+                  <>
+                    <p className="text-sm text-muted-foreground whitespace-nowrap">
+                      {selectedIds.length} Selected
+                    </p>
+                    <TagMissingLocationDialog onSubmit={handleTagSubmit} />
+                    <AssetOffsetDialog assets={selectedAssets} onComplete={handleOffsetComplete} />
+                    <AlertDialog
+                      asChild
+                      title={`Move ${selectedIds.length} photo${selectedIds.length === 1 ? "" : "s"} to trash?`}
+                      description="They go to Immich's trash (recoverable there until it's emptied), not permanent deletion."
+                      onConfirm={handleDeleteSelected}
+                    >
+                      <Button variant="destructive" size="sm">
+                        <Trash2 size={14} className="mr-1" /> Delete
+                      </Button>
+                    </AlertDialog>
+                  </>
                 )}
               </div>
               {/* Show all on map — far right */}
@@ -1007,7 +1148,7 @@ export default function LocationManager() {
             </div>
           </div>
 
-          <div className="w-full lg:w-[440px] xl:w-[500px] shrink-0 border-t lg:border-t-0 lg:border-l flex flex-col h-[50vh] lg:h-auto">
+          <div className="w-full lg:w-[380px] xl:w-[460px] 2xl:w-[500px] shrink-0 border-t lg:border-t-0 lg:border-l flex flex-col h-[50vh] lg:h-auto">
             {/* Top section: favourites + paste */}
             <div className="flex flex-col gap-3 p-3 bg-muted/30 border-b-2 border-border">
               <div className="flex items-center gap-2 flex-wrap">
