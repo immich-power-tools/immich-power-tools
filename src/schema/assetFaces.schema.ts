@@ -1,4 +1,4 @@
-import { pgTable, uuid, integer } from "drizzle-orm/pg-core";
+import { pgTable, uuid, integer, timestamp, boolean } from "drizzle-orm/pg-core";
 
 export const assetFaces = pgTable("asset_face", {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -10,4 +10,8 @@ export const assetFaces = pgTable("asset_face", {
     boundingBoxY1: integer("boundingBoxY1").notNull().default(0),
     boundingBoxX2: integer("boundingBoxX2").notNull().default(0),
     boundingBoxY2: integer("boundingBoxY2").notNull().default(0),
+    // Immich v4: soft-delete and face visibility
+    deletedAt: timestamp("deletedAt", { withTimezone: true }),
+    isVisible: boolean("isVisible").notNull().default(true),
+    ownerId: uuid("ownerId"),
 });
