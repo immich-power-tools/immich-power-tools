@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, X } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 import HelpGuide from "@/components/tag-manager/HelpGuide";
 import TagRow, { ITagRowActions } from "@/components/tag-manager/TagRow";
