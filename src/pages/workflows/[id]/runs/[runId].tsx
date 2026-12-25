@@ -24,6 +24,7 @@ import {
   FilePlus, FileEdit, Database, GitBranch, GitFork,
   FolderPlus, FolderInput, FolderMinus, Heart, HeartOff, Archive, Tag,
 } from "lucide-react";
+import { toast } from "sonner";
 
 // ---- Annotated Node Components (read-only, with run data) ----
 
@@ -135,11 +136,11 @@ function AnnotatedActionNode({ data }: NodeProps) {
   const step = data.runStep as any;
   const icons: Record<string, any> = {
     create_album: FolderPlus, add_to_album: FolderInput, remove_from_album: FolderMinus,
-    favorite: Heart, unfavorite: HeartOff, archive: Archive, tag: Tag,
+    favorite: Heart, unfavorite: HeartOff, archive: Archive, tag: Tag, remove_tag: Tag,
   };
   const labels: Record<string, string> = {
     create_album: "Create Album", add_to_album: "Add to Album", remove_from_album: "Remove from Album",
-    favorite: "Favorite", unfavorite: "Unfavorite", archive: "Archive", tag: "Add Tag",
+    favorite: "Favorite", unfavorite: "Unfavorite", archive: "Archive", tag: "Add Tag", remove_tag: "Remove Tag",
   };
   const Icon = icons[subType] || FolderPlus;
   const isDryRun = step?.detail?.includes("DRY RUN");
@@ -225,7 +226,7 @@ function RunDetailInner() {
     setLoading(true);
     API.get(`/api/workflows/${id}/runs/${runId}`)
       .then(setData)
-      .catch(() => {})
+      .catch(() => toast.error("Failed to load workflow run"))
       .finally(() => setLoading(false));
   }, [id, runId]);
 
