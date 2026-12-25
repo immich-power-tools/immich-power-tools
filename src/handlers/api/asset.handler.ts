@@ -2,7 +2,6 @@ import {
   ASSET_ALBUMS_BY_ASSETS_PATH,
   ASSET_GEO_HEATMAP_PATH,
   LIST_EMPTY_VIDEOS_PATH,
-  FIND_ASSETS,
   LIST_MISSING_LOCATION_ALBUMS_PATH,
   LIST_MISSING_LOCATION_ASSETS_PATH,
   LIST_MISSING_LOCATION_DATES_PATH,
@@ -83,16 +82,16 @@ export interface IUpdateAssetsParams {
   dateTimeOriginal?: string;
   duplicateId?: string | null;
   isFavorite?: boolean;
+  /** Immich's native star rating: 1-5 (starred), -1 (rejected), or null (unrated). */
+  rating?: number | null;
+  /** Immich visibility: "archive" hides from the timeline (reversible), "timeline" restores. */
+  visibility?: "archive" | "timeline";
 }
 
 export const updateAssets = async (params: IUpdateAssetsParams) => {
   return API.put(UPDATE_ASSETS_PATH, params);
 }
   
-
-export const findAssets = async (query: string) => {
-  return API.post(FIND_ASSETS, { query });
-}
 
 export interface IHeatMapParams {
   albumIds?: string;

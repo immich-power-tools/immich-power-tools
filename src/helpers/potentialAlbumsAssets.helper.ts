@@ -4,7 +4,8 @@
 // two DB-querying implementations.
 import { db } from "@/config/db";
 import { isFlipped } from "@/helpers/asset.helper";
-import { sql } from "drizzle-orm";
+import { albumsAssetsAssets, assets, exif } from "@/schema";
+import { and, asc, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 
 const cleanRows = (rows: any[]) =>
   rows.map((row: any) => ({
@@ -13,41 +14,43 @@ const cleanRows = (rows: any[]) =>
     exifImageHeight: isFlipped(row.orientation || 0) ? row.exifImageWidth : row.exifImageHeight,
   }));
 
-const SELECT_ORPHAN_DAY = (date: string, ownerId: string) =>
-  sql.raw(`
-  SELECT
-      a."id",
-      a."ownerId",
-      a."type",
-      a."originalPath",
-      a."isFavorite",
-      a."duration",
-      a."originalFileName",
-      a."thumbhash",
-      a."deletedAt",
-      e."exifImageWidth",
-      e."exifImageHeight",
-      e."dateTimeOriginal",
-      e."orientation"
-  FROM
-      asset a
-  LEFT JOIN
-      album_asset aaa
-      ON a.id = aaa."assetId"
-  LEFT JOIN
-      asset_exif e
-      ON a.id = e."assetId"
-  WHERE
-      aaa."albumId" IS NULL
-      AND a."ownerId" = '${ownerId}'
-      AND e."dateTimeOriginal"::date = '${date}'
-      AND a."visibility" = 'timeline'
-  ORDER BY
-      e."dateTimeOriginal" DESC
-`);
+const ASSET_COLUMNS = {
+  id: assets.id,
+  ownerId: assets.ownerId,
+  type: assets.type,
+  originalPath: assets.originalPath,
+  isFavorite: assets.isFavorite,
+  duration: assets.duration,
+  originalFileName: assets.originalFileName,
+  // thumbhash is bytea, which the drizzle schema doesn't model.
+  thumbhash: sql<Buffer | null>`${assets}."thumbhash"`,
+  deletedAt: assets.deletedAt,
+  exifImageWidth: exif.exifImageWidth,
+  exifImageHeight: exif.exifImageHeight,
+  dateTimeOriginal: exif.dateTimeOriginal,
+  orientation: exif.orientation,
+};
+
+const exifDate = sql`${exif.dateTimeOriginal}::date`;
+
+// Timeline assets of `ownerId` that are in no album (needs the album_asset
+// and asset_exif left joins).
+const orphanWhere = (ownerId: string, ...filters: (SQL | undefined)[]) =>
+  and(
+    isNull(albumsAssetsAssets.albumId),
+    eq(assets.ownerId, ownerId),
+    eq(assets.visibility, "timeline"),
+    ...filters
+  );
 
 export const fetchDayAssets = async (ownerId: string, date: string) => {
-  const { rows } = await db.execute(SELECT_ORPHAN_DAY(date, ownerId));
+  const rows = await db
+    .select(ASSET_COLUMNS)
+    .from(assets)
+    .leftJoin(albumsAssetsAssets, eq(albumsAssetsAssets.assetId, assets.id))
+    .leftJoin(exif, eq(exif.assetId, assets.id))
+    .where(orphanWhere(ownerId, sql`${exifDate} = ${date}::date`))
+    .orderBy(desc(exif.dateTimeOriginal));
   return cleanRows(rows);
 };
 
@@ -57,47 +60,19 @@ export const fetchDayAssets = async (ownerId: string, date: string) => {
 // (screenshots, edited copies, older devices, etc.) and excluding them would
 // lose real trip content. If `city` is not provided the date range alone
 // determines membership.
-const SELECT_ORPHAN_RANGE = (startDate: string, endDate: string, ownerId: string, city: string | null) => {
-  const cityClause = city
-    ? `AND (e."city" = '${city.replace(/'/g, "''")}' OR e."city" IS NULL)`
-    : "";
-  return sql.raw(`
-  SELECT
-      a."id",
-      a."ownerId",
-      a."type",
-      a."originalPath",
-      a."isFavorite",
-      a."duration",
-      a."originalFileName",
-      a."thumbhash",
-      a."deletedAt",
-      e."exifImageWidth",
-      e."exifImageHeight",
-      e."dateTimeOriginal",
-      e."orientation",
-      e."city",
-      e."country"
-  FROM
-      asset a
-  LEFT JOIN
-      album_asset aaa
-      ON a.id = aaa."assetId"
-  LEFT JOIN
-      asset_exif e
-      ON a.id = e."assetId"
-  WHERE
-      aaa."albumId" IS NULL
-      AND a."ownerId" = '${ownerId}'
-      AND e."dateTimeOriginal"::date BETWEEN '${startDate}' AND '${endDate}'
-      AND a."visibility" = 'timeline'
-      ${cityClause}
-  ORDER BY
-      e."dateTimeOriginal" ASC
-`);
-};
-
 export const fetchTripAssets = async (ownerId: string, startDate: string, endDate: string, city: string | null) => {
-  const { rows } = await db.execute(SELECT_ORPHAN_RANGE(startDate, endDate, ownerId, city));
+  const rows = await db
+    .select({ ...ASSET_COLUMNS, city: exif.city, country: exif.country })
+    .from(assets)
+    .leftJoin(albumsAssetsAssets, eq(albumsAssetsAssets.assetId, assets.id))
+    .leftJoin(exif, eq(exif.assetId, assets.id))
+    .where(
+      orphanWhere(
+        ownerId,
+        sql`${exifDate} BETWEEN ${startDate}::date AND ${endDate}::date`,
+        city ? or(eq(exif.city, city), isNull(exif.city)) : undefined
+      )
+    )
+    .orderBy(asc(exif.dateTimeOriginal));
   return cleanRows(rows);
 };

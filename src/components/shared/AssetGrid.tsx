@@ -14,7 +14,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import dynamic from 'next/dynamic';
 import { Heart, Info, Trash2, ExternalLink } from 'lucide-react';
 import { updateAssets, deleteAssets } from '@/handlers/api/asset.handler';
-import { toast } from '@/components/ui/use-toast';
+import { toast } from "sonner";
 import {
   AlertDialogHeader,
   AlertDialogTitle,
@@ -95,7 +95,7 @@ const AssetGrid = forwardRef<AssetGridRef, AssetGridProps>(({ assets, isInternal
     });
     try {
       await updateAssets({ ids: [assetId], isFavorite: newFav });
-      toast({ title: newFav ? "Added to favorites" : "Removed from favorites" });
+      toast.success(newFav ? "Added to favorites" : "Removed from favorites");
       onFavoriteAsset?.(assetId, newFav);
     } catch {
       // Revert on failure
@@ -104,7 +104,7 @@ const AssetGrid = forwardRef<AssetGridRef, AssetGridProps>(({ assets, isInternal
         isFav ? next.add(assetId) : next.delete(assetId);
         return next;
       });
-      toast({ title: "Error", description: "Failed to update favorite", variant: "destructive" });
+      toast.error("Failed to update favorite");
     }
   }, [favoriteIds, onFavoriteAsset]);
 
@@ -208,7 +208,7 @@ const AssetGrid = forwardRef<AssetGridRef, AssetGridProps>(({ assets, isInternal
         asset.type === "VIDEO"
           ? [
             {
-              src: asset.downloadUrl as string,
+              src: (asset.downloadUrl || asset.videoURL) as string,
               type: "video/mp4",
             },
           ]
@@ -381,10 +381,10 @@ const AssetGrid = forwardRef<AssetGridRef, AssetGridProps>(({ assets, isInternal
                       await deleteAssets([currentAsset.id], { force: false }); // Immich trash, NOT permanent
                       setDeletedIds((prev) => new Set(prev).add(currentAsset.id));
                       onDeleteAsset?.(currentAsset.id);
-                      toast({ title: "Moved to trash", description: `"${currentAsset.originalFileName}" is in Immich's trash.` });
+                      toast.success("Moved to trash", { description: `"${currentAsset.originalFileName}" is in Immich's trash.` });
                       setIndex(-1);
                     } catch {
-                      toast({ title: "Error", description: "Failed to delete asset.", variant: "destructive" });
+                      toast.error("Failed to delete asset.");
                     }
                   }
                   setDeleteConfirmOpen(false);

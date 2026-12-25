@@ -2,21 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { getAssetGeoHeatmap, IHeatMapParams } from '@/handlers/api/asset.handler';
-import { useImmichMapStyle } from '@/hooks/useImmichMapStyle';
+import { useMapStyle } from '@/hooks/useMapStyle';
 import { useMapContainerResize } from '@/hooks/useMapContainerResize';
 import { Loader2 } from 'lucide-react';
 
 interface MapLibreHeatMapProps {
   filters: IHeatMapParams;
-  isDarkMode: boolean;
   onLoadingChange?: (loading: boolean) => void;
 }
 
 const HEATMAP_SOURCE_ID = 'geo-heatmap-source';
 const HEATMAP_LAYER_ID = 'geo-heatmap-layer';
 
-const MapLibreHeatMap: React.FC<MapLibreHeatMapProps> = ({ filters, isDarkMode, onLoadingChange }) => {
-  const styleUrl = useImmichMapStyle(isDarkMode);
+const MapLibreHeatMap: React.FC<MapLibreHeatMapProps> = ({ filters, onLoadingChange }) => {
+  const styleUrl = useMapStyle();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [isLoading, setIsLoading] = useState(false);

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "48d695e3-277d-4e96-87e5-05112cc0a3d9",
-  "prevId": "b39cde5e-8227-4578-975d-7e387176ef2c",
+  "id": "b39cde5e-8227-4578-975d-7e387176ef2c",
+  "prevId": "7aa6bedc-3c0a-4d3d-ada0-6c4f5441a827",
   "tables": {
     "settings": {
       "name": "settings",
@@ -770,14 +770,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",

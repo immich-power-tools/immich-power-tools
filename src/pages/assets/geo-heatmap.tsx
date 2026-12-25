@@ -2,7 +2,6 @@ import Header from '@/components/shared/Header'
 import React, { useState } from 'react'
 import PageLayout from '@/components/layouts/PageLayout';
 import { IHeatMapParams } from '@/handlers/api/asset.handler';
-import { useTheme } from 'next-themes';
 import { X } from 'lucide-react';
 import AlbumDropdown from '@/components/shared/AlbumDropdown';
 import PeopleDropdown from '@/components/shared/PeopleDropdown';
@@ -16,7 +15,6 @@ const MapLibreHeatMap = dynamic(() => import('../../components/MapLibreHeatMap')
 });
 
 export default function GeoHeatmap() {
-  const { theme } = useTheme();
   const [filters, setFilters] = useState<{
     albumIds?: string
     peopleIds?: string
@@ -63,7 +61,6 @@ export default function GeoHeatmap() {
       <div className='h-full w-full'>
         <MapLibreHeatMap
           filters={filters}
-          isDarkMode={theme === 'dark'}
           onLoadingChange={setIsLoading}
         />
       </div>

@@ -6,29 +6,37 @@ import { useEffect, useRef, useState } from "react";
 import { IPlace } from "@/types/common";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useImmichMapStyle } from "@/hooks/useImmichMapStyle";
+import { useMapStyle } from "@/hooks/useMapStyle";
 import { useMapContainerResize } from "@/hooks/useMapContainerResize";
-import { useTheme } from "next-themes";
 
 interface MapComponentProps {
   location: IPlace;
   onLocationChange: (place: IPlace) => void;
 }
 
+
 export default function Map({ location, onLocationChange }: MapComponentProps) {
-  const { theme } = useTheme();
-  const styleUrl = useImmichMapStyle(theme === "dark");
+  const styleUrl = useMapStyle();
   const containerRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [locationName, setLocationName] = useState(location.name || "");
+
+  // The map and its click handler outlive renders, so they read the latest
+  // pin position, typed name and callback through refs instead of closures.
+  const positionRef = useRef<[number, number]>([location.longitude, location.latitude]);
+  const locationNameRef = useRef(locationName);
+  locationNameRef.current = locationName;
+  const onLocationChangeRef = useRef(onLocationChange);
+  onLocationChangeRef.current = onLocationChange;
 
   useEffect(() => {
     if (!containerRef.current) return;
     const instance = new maplibregl.Map({
       container: containerRef.current,
       style: styleUrl,
-      center: [location.longitude, location.latitude],
+      // Recreated on style change (e.g. theme toggle): keep the placed pin.
+      center: positionRef.current,
       zoom: 14,
       attributionControl: false,
     });
@@ -42,7 +50,6 @@ export default function Map({ location, onLocationChange }: MapComponentProps) {
       setMap(null);
       markerRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [styleUrl]);
 
   useMapContainerResize(map);
@@ -50,21 +57,20 @@ export default function Map({ location, onLocationChange }: MapComponentProps) {
   useEffect(() => {
     if (!map) return;
     markerRef.current = new maplibregl.Marker()
-      .setLngLat([location.longitude, location.latitude])
+      .setLngLat(positionRef.current)
       .addTo(map);
-    // Matches the original's "mousedown" (fires on press, not release) for
-    // a snappier feel when placing the pin.
+    // "click" fires for mouse and touch taps, and not at the start of a pan.
     const handler = (e: maplibregl.MapMouseEvent) => {
       const { lat, lng } = e.lngLat;
+      positionRef.current = [lng, lat];
       markerRef.current?.setLngLat([lng, lat]);
-      onLocationChange({ latitude: lat, longitude: lng, name: locationName });
+      onLocationChangeRef.current({ latitude: lat, longitude: lng, name: locationNameRef.current });
     };
-    map.on("mousedown", handler);
+    map.on("click", handler);
     return () => {
-      map.off("mousedown", handler);
+      map.off("click", handler);
       markerRef.current?.remove();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
 
   const handleNameChange = (name: string) => {

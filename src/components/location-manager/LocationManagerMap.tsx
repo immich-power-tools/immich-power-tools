@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { ILatLng } from "@/lib/location-manager/coordinates";
-import { useImmichMapStyle } from "@/hooks/useImmichMapStyle";
+import { useMapStyle } from "@/hooks/useMapStyle";
 import { useMapContainerResize } from "@/hooks/useMapContainerResize";
 
 export interface IImagePin {
@@ -90,7 +90,7 @@ export default function LocationManagerMap({
   onDroppedPinClick,
   flyTo,
 }: LocationManagerMapProps) {
-  const styleUrl = useImmichMapStyle(isDarkMode);
+  const styleUrl = useMapStyle();
   const containerRef = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
 
