@@ -18,20 +18,10 @@ import { updatePerson } from '@/handlers/api/people.handler'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { toast } from '@/components/ui/use-toast'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-
-// Fix default marker icons for bundlers that don't support ~ aliases
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
-import markerIcon from 'leaflet/dist/images/marker-icon.png'
-import markerShadow from 'leaflet/dist/images/marker-shadow.png'
-
-L.Icon.Default.mergeOptions({
-  iconUrl: typeof markerIcon === 'string' ? markerIcon : markerIcon.src,
-  iconRetinaUrl: typeof markerIcon2x === 'string' ? markerIcon2x : markerIcon2x.src,
-  shadowUrl: typeof markerShadow === 'string' ? markerShadow : markerShadow.src,
-})
+import { toast } from "sonner";
+import maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { useMapStyle } from '@/hooks/useMapStyle'
 
 export interface IAssetDetail {
   id: string
@@ -101,10 +91,10 @@ function PersonChip({ person: p, exImmichUrl, isHidden: hidden, onUpdate }: Pers
     try {
       await updatePerson(p.personId, { name })
       onUpdate({ personId: p.personId, personName: name })
-      toast({ title: "Updated", description: `Renamed to "${name}"` })
+      toast.success("Updated", { description: `Renamed to "${name}"` })
       setOpen(false)
     } catch {
-      toast({ title: "Error", description: "Failed to rename", variant: "destructive" })
+      toast.error("Failed to rename")
     } finally {
       setSaving(false)
     }
@@ -115,10 +105,10 @@ function PersonChip({ person: p, exImmichUrl, isHidden: hidden, onUpdate }: Pers
     try {
       await updatePerson(p.personId, { isHidden: true })
       onUpdate({ personId: p.personId, hidden: true })
-      toast({ title: "Hidden", description: `"${p.personName || 'Unknown'}" hidden` })
+      toast.success("Hidden", { description: `"${p.personName || 'Unknown'}" hidden` })
       setOpen(false)
     } catch {
-      toast({ title: "Error", description: "Failed to hide person", variant: "destructive" })
+      toast.error("Failed to hide person")
     } finally {
       setSaving(false)
     }
@@ -192,46 +182,33 @@ function PersonChip({ person: p, exImmichUrl, isHidden: hidden, onUpdate }: Pers
 
 function MiniMap({ latitude, longitude }: { latitude: number; longitude: number }) {
   const mapContainerRef = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<L.Map | null>(null)
+  const styleUrl = useMapStyle()
 
   useEffect(() => {
     if (!mapContainerRef.current) return
 
-    // Check if dark mode
-    const isDark = document.documentElement.classList.contains('dark')
-
-    const map = L.map(mapContainerRef.current, {
-      center: [latitude, longitude],
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: styleUrl,
+      center: [longitude, latitude],
       zoom: 14,
-      zoomControl: true,
-      scrollWheelZoom: false,
-      dragging: true,
-      doubleClickZoom: true,
+      scrollZoom: false,
       attributionControl: false,
     })
-
-    mapRef.current = map
-
-    const tileLayer = isDark
-      ? L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-          subdomains: 'abcd',
-          maxZoom: 20,
-        })
-      : L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 20,
-        })
-
-    tileLayer.addTo(map)
-    L.marker([latitude, longitude]).addTo(map)
-
-    // Force resize after render
-    setTimeout(() => map.invalidateSize(), 100)
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left')
+    map.on('load', () => {
+      new maplibregl.Marker().setLngLat([longitude, latitude]).addTo(map)
+      map.resize()
+    })
+    // Panel/viewport reflows resize this container with no window event.
+    const observer = new ResizeObserver(() => map.resize())
+    observer.observe(mapContainerRef.current)
 
     return () => {
+      observer.disconnect()
       map.remove()
-      mapRef.current = null
     }
-  }, [latitude, longitude])
+  }, [latitude, longitude, styleUrl])
 
   return (
     <div className="rounded-lg overflow-hidden border h-[160px]">
@@ -262,7 +239,7 @@ export default function AssetInfoPanel({ assetId }: AssetInfoPanelProps) {
 
   if (loading) {
     return (
-      <div className="dark w-[360px] min-w-[360px] bg-background text-foreground border-l overflow-y-auto p-4">
+      <div className="dark w-full max-h-[45vh] md:max-h-none md:w-[360px] md:min-w-[360px] bg-background text-foreground border-t md:border-t-0 md:border-l overflow-y-auto p-4">
         <h2 className="text-lg font-semibold mb-4">Info</h2>
         <div className="animate-pulse space-y-4">
           <div className="h-4 bg-muted rounded w-3/4" />
@@ -275,7 +252,7 @@ export default function AssetInfoPanel({ assetId }: AssetInfoPanelProps) {
 
   if (!detail) {
     return (
-      <div className="dark w-[360px] min-w-[360px] bg-background text-foreground border-l overflow-y-auto p-4">
+      <div className="dark w-full max-h-[45vh] md:max-h-none md:w-[360px] md:min-w-[360px] bg-background text-foreground border-t md:border-t-0 md:border-l overflow-y-auto p-4">
         <h2 className="text-lg font-semibold mb-4">Info</h2>
         <p className="text-sm text-muted-foreground">Unable to load asset details.</p>
       </div>
@@ -296,7 +273,7 @@ export default function AssetInfoPanel({ assetId }: AssetInfoPanelProps) {
     : null
 
   return (
-    <div className="dark w-[360px] min-w-[360px] bg-background text-foreground border-l overflow-y-auto">
+    <div className="dark w-full max-h-[45vh] md:max-h-none md:w-[360px] md:min-w-[360px] bg-background text-foreground border-t md:border-t-0 md:border-l overflow-y-auto">
       {/* Header */}
       <div className="p-4 pb-2">
         <h2 className="text-lg font-semibold">Info</h2>
@@ -321,9 +298,9 @@ export default function AssetInfoPanel({ assetId }: AssetInfoPanelProps) {
                       try {
                         await Promise.all(unnamed.map((p) => updatePerson(p.personId, { isHidden: true })))
                         setHiddenIds((prev) => { const next = new Set(prev); unnamed.forEach((p) => next.add(p.personId)); return next })
-                        toast({ title: "Hidden", description: `Hidden ${unnamed.length} unnamed people` })
+                        toast.success("Hidden", { description: `Hidden ${unnamed.length} unnamed people` })
                       } catch {
-                        toast({ title: "Error", description: "Failed to hide people", variant: "destructive" })
+                        toast.error("Failed to hide people")
                       }
                     }}
                     className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
@@ -340,9 +317,9 @@ export default function AssetInfoPanel({ assetId }: AssetInfoPanelProps) {
                       try {
                         await Promise.all(unhidden.map((p) => updatePerson(p.personId, { isHidden: true })))
                         setHiddenIds((prev) => { const next = new Set(prev); unhidden.forEach((p) => next.add(p.personId)); return next })
-                        toast({ title: "Hidden", description: `Hidden ${unhidden.length} people` })
+                        toast.success("Hidden", { description: `Hidden ${unhidden.length} people` })
                       } catch {
-                        toast({ title: "Error", description: "Failed to hide people", variant: "destructive" })
+                        toast.error("Failed to hide people")
                       }
                     }}
                     className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"

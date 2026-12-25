@@ -8,6 +8,7 @@ import {
   tagAssetWithPowerTools,
   fetchSourceAssetChecksum,
   findExistingAssetIds,
+  parseRemoteOrigin,
 } from "./helpers";
 
 interface ISharedAssetPayload {
@@ -124,10 +125,8 @@ const validatePayload = (payload: any) => {
     return { error: "Field 'assets' must include at least one entry" };
   }
 
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(origin.trim());
-  } catch (_err) {
+  const parsedOrigin = parseRemoteOrigin(origin);
+  if (!parsedOrigin) {
     return { error: "Invalid origin provided" };
   }
 
@@ -140,7 +139,7 @@ const validatePayload = (payload: any) => {
   }
 
   return {
-    origin: parsedOrigin.origin,
+    origin: parsedOrigin,
     key,
     assets: normalizedAssets,
     albumOptions: normalizedAlbumOptions,
@@ -274,7 +273,7 @@ const downloadSharedAsset = async (
   origin: string,
   key: string
 ): Promise<DownloadedAssetPayload> => {
-  const url = `${origin}/api/assets/${asset.id}/original?key=${key}`;
+  const url = `${origin}/api/assets/${encodeURIComponent(asset.id)}/original?key=${encodeURIComponent(key)}`;
   const response = await fetch(url, {
     method: "GET",
     headers: {
