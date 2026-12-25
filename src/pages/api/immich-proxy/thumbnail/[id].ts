@@ -35,7 +35,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     })
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`)
+      console.error('Thumbnail error:', response.status)
+      return res.status(response.status).json({ message: 'Failed to load thumbnail' })
     }
 
     // Get the image data from the response
@@ -51,9 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Send the image data
     res.send(Buffer.from(imageBuffer))
   } catch (error) {
-
-    res.redirect("https://placehold.co/400")
     console.error('Error:', error)
-    // res.status(500).json({ message: 'Internal Server Error' })
+    res.status(500).json({ message: 'Internal Server Error' })
   }
 }

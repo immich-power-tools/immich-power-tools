@@ -141,6 +141,8 @@ export const detectEnte = (url: string): EnteDetection | null => {
     return null;
   }
 
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+
   const token = parsed.searchParams.get("t");
   if (!token) return null;
 
@@ -230,7 +232,7 @@ export const getFileRedirectUrl = async (
   kind: "download" | "preview"
 ): Promise<string> => {
   const resp = await fetch(
-    `${apiBase}/public-collection/files/${kind}/${fileId}`,
+    `${apiBase}/public-collection/files/${kind}/${encodeURIComponent(String(fileId))}`,
     {
       headers: enteHeaders(token),
       redirect: "manual",
