@@ -1,4 +1,4 @@
-import { toast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 import {
   createLocationFavorite,
   deleteLocationFavorite,
@@ -20,13 +20,7 @@ export function useLocationFavorites() {
   useEffect(() => {
     listLocationFavorites()
       .then(setFavorites)
-      .catch(() =>
-        toast({
-          title: "Error",
-          description: "Failed to load favourites",
-          variant: "destructive",
-        })
-      )
+      .catch(() => toast.error("Failed to load favourites"))
       .finally(() => setLoading(false));
   }, []);
 
@@ -39,14 +33,10 @@ export function useLocationFavorites() {
         longitude: coords.lng,
       });
       setFavorites((prev) => [...prev, created]);
-      toast({ title: `Favourite "${created.name}" added` });
+      toast.success(`Favourite "${created.name}" added`);
       return true;
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to add favourite",
-        variant: "destructive",
-      });
+      toast.error("Failed to add favourite");
       return false;
     } finally {
       setBusy(false);
@@ -60,11 +50,7 @@ export function useLocationFavorites() {
       setFavorites((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
       return true;
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to rename favourite",
-        variant: "destructive",
-      });
+      toast.error("Failed to rename favourite");
       return false;
     } finally {
       setBusy(false);
@@ -75,13 +61,9 @@ export function useLocationFavorites() {
     try {
       await deleteLocationFavorite(favorite.id);
       setFavorites((prev) => prev.filter((f) => f.id !== favorite.id));
-      toast({ title: `Favourite "${favorite.name}" deleted` });
+      toast.success(`Favourite "${favorite.name}" deleted`);
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to delete favourite",
-        variant: "destructive",
-      });
+      toast.error("Failed to delete favourite");
     }
   };
 
@@ -96,11 +78,7 @@ export function useLocationFavorites() {
       return next.length === prev.length ? next : prev;
     });
     reorderLocationFavorites(orderedIds).catch(() => {
-      toast({
-        title: "Error",
-        description: "Failed to save the new order",
-        variant: "destructive",
-      });
+      toast.error("Failed to save the new order");
       listLocationFavorites().then(setFavorites).catch(() => {});
     });
   };

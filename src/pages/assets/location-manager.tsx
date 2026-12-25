@@ -22,8 +22,7 @@ import {
 } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToastAction } from "@/components/ui/toast";
-import { toast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 import PhotoSelectionContext, {
   IPhotoSelectionContext,
 } from "@/contexts/PhotoSelectionContext";
@@ -234,7 +233,7 @@ export default function LocationManager() {
       apply(res);
       return res;
     } catch {
-      toast({ title: "Error", description: "Failed to load photos", variant: "destructive" });
+      toast.error("Failed to load photos");
       return null;
     } finally {
       setLoading(false);
@@ -360,15 +359,11 @@ export default function LocationManager() {
             : a;
         }),
       }));
-      toast({
-        title: `Restored the previous location of ${entries.length} ${entries.length === 1 ? "photo" : "photos"}`,
-      });
+      toast.success(
+        `Restored the previous location of ${entries.length} ${entries.length === 1 ? "photo" : "photos"}`
+      );
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to undo",
-        variant: "destructive",
-      });
+      toast.error("Failed to undo");
     } finally {
       setSaving(false);
     }
@@ -419,25 +414,18 @@ export default function LocationManager() {
         }));
       }
       const overwritten = previous.length;
-      toast({
-        title: `Location saved to ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`,
+      toast.success(`Location saved to ${ids.length} ${ids.length === 1 ? "photo" : "photos"}`, {
         description:
           overwritten > 0 && overwritten < ids.length
             ? `${formatCoordinates(coords)} — Undo restores the ${overwritten} that already had a location; the rest had none before.`
             : formatCoordinates(coords),
         action:
-          overwritten > 0 ? (
-            <ToastAction altText="Undo" onClick={() => undoApply(previous)}>
-              Undo
-            </ToastAction>
-          ) : undefined,
+          overwritten > 0
+            ? { label: "Undo", onClick: () => undoApply(previous) }
+            : undefined,
       });
     } catch {
-      toast({
-        title: "Error",
-        description: "Failed to update location",
-        variant: "destructive",
-      });
+      toast.error("Failed to update location");
     } finally {
       setSaving(false);
     }
@@ -458,7 +446,7 @@ export default function LocationManager() {
     setDroppedPin(coords);
     setSelectedPin({ type: "dropped" });
     setFlyTo({ coords, ts: Date.now() });
-    toast({ title: "Image location copied", description: formatCoordinates(coords) });
+    toast.success("Image location copied", { description: formatCoordinates(coords) });
     // Copy is a one-shot action against the current selection — clear it so
     // the next click starts a fresh pick rather than reusing this one.
     updateContext({ selectedIds: [] });
@@ -473,8 +461,7 @@ export default function LocationManager() {
       setImageCoordsDraft(formatCoordinates(selectedPinCoords));
       setImageCoordsError(false);
     }
-    toast({
-      title: "Map location copied",
+    toast.success("Map location copied", {
       description: formatCoordinates(selectedPinCoords),
     });
   };
@@ -611,13 +598,13 @@ export default function LocationManager() {
       }
       if (direction === 1) {
         if (!res.hasMore) {
-          toast({ title: "No more photos without GPS", description: "You've reached the end." });
+          toast.info("No more photos without GPS", { description: "You've reached the end." });
           return;
         }
         target += 1;
       } else {
         if (target <= 1) {
-          toast({ title: "No earlier photos without GPS", description: "You're at the start." });
+          toast.info("No earlier photos without GPS", { description: "You're at the start." });
           return;
         }
         target -= 1;
@@ -652,13 +639,13 @@ export default function LocationManager() {
     try {
       if (direction === 1) {
         if (!hasMore) {
-          toast({ title: "No more photos without GPS", description: "You've reached the end." });
+          toast.info("No more photos without GPS", { description: "You've reached the end." });
           return;
         }
         await advanceAcrossPages(page + 1, 1);
       } else {
         if (page <= 1) {
-          toast({ title: "No earlier photos without GPS", description: "You're at the start." });
+          toast.info("No earlier photos without GPS", { description: "You're at the start." });
           return;
         }
         await advanceAcrossPages(page - 1, -1);
