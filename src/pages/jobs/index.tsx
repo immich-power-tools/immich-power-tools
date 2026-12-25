@@ -21,7 +21,7 @@ import { IJobQueue, IJobSchedule, IJobSchedulePayload } from "@/types/job";
 import { getQueueMeta } from "@/config/constants/jobs.constant";
 import { CalendarClock, Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import hotToast from "react-hot-toast";
+import { toast } from "sonner";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -92,12 +92,12 @@ export default function JobsPage() {
     setBusyQueue(queue.name);
     try {
       await runJobCommand(queue.name, "start", force);
-      hotToast.success(
+      toast.success(
         `Queued ${queue.label}${queue.supportsForce ? (force ? " for all assets" : " for missing assets") : ""}`
       );
       await fetchQueues();
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to start job");
+      toast.error(error?.message || "Failed to start job");
     } finally {
       setBusyQueue(null);
     }
@@ -107,10 +107,10 @@ export default function JobsPage() {
     setBusyQueue(queue.name);
     try {
       await runJobCommand(queue.name, queue.isPaused ? "resume" : "pause");
-      hotToast.success(`${queue.label} ${queue.isPaused ? "resumed" : "paused"}`);
+      toast.success(`${queue.label} ${queue.isPaused ? "resumed" : "paused"}`);
       await fetchQueues();
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to update queue");
+      toast.error(error?.message || "Failed to update queue");
     } finally {
       setBusyQueue(null);
     }
@@ -120,10 +120,10 @@ export default function JobsPage() {
     setBusyQueue(queue.name);
     try {
       await runJobCommand(queue.name, "clear-failed");
-      hotToast.success(`Cleared failed jobs in ${queue.label}`);
+      toast.success(`Cleared failed jobs in ${queue.label}`);
       await fetchQueues();
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to clear failed jobs");
+      toast.error(error?.message || "Failed to clear failed jobs");
     } finally {
       setBusyQueue(null);
     }
@@ -138,10 +138,10 @@ export default function JobsPage() {
   const handleSubmitSchedule = async (payload: IJobSchedulePayload) => {
     if (editingSchedule) {
       await updateJobSchedule(editingSchedule.id, payload);
-      hotToast.success("Schedule updated");
+      toast.success("Schedule updated");
     } else {
       await createJobSchedule(payload);
-      hotToast.success("Schedule created");
+      toast.success("Schedule created");
     }
     await fetchSchedules();
   };
@@ -152,7 +152,7 @@ export default function JobsPage() {
       await updateJobSchedule(schedule.id, { enabled } as IJobSchedulePayload);
       await fetchSchedules();
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to update schedule");
+      toast.error(error?.message || "Failed to update schedule");
     } finally {
       setBusySchedule(null);
     }
@@ -163,13 +163,13 @@ export default function JobsPage() {
     try {
       const updated = await runJobScheduleNow(schedule.id);
       if (updated.lastStatus === "failed") {
-        hotToast.error(updated.lastError || "Job failed to queue");
+        toast.error(updated.lastError || "Job failed to queue");
       } else {
-        hotToast.success(`Queued ${getQueueMeta(schedule.queueName).label}`);
+        toast.success(`Queued ${getQueueMeta(schedule.queueName).label}`);
       }
       await Promise.all([fetchSchedules(), fetchQueues()]);
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to run schedule");
+      toast.error(error?.message || "Failed to run schedule");
     } finally {
       setBusySchedule(null);
     }
@@ -179,10 +179,10 @@ export default function JobsPage() {
     setBusySchedule(schedule.id);
     try {
       await deleteJobSchedule(schedule.id);
-      hotToast.success("Schedule deleted");
+      toast.success("Schedule deleted");
       await fetchSchedules();
     } catch (error: any) {
-      hotToast.error(error?.message || "Failed to delete schedule");
+      toast.error(error?.message || "Failed to delete schedule");
     } finally {
       setBusySchedule(null);
     }
