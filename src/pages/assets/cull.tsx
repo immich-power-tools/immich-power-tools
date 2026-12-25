@@ -23,7 +23,7 @@ import LazyGridImage from "@/components/ui/lazy-grid-image";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { toast } from "@/components/ui/use-toast";
+import { toast } from "sonner";
 import { useConfig } from "@/contexts/ConfigContext";
 import { listAlbums } from "@/handlers/api/album.handler";
 import { deleteAssets, updateAssets } from "@/handlers/api/asset.handler";
@@ -167,7 +167,7 @@ export default function CullPhotosPage() {
   useEffect(() => {
     ensureCullTags()
       .then((ids) => { tagIdsRef.current = ids; })
-      .catch(() => toast({ title: "Error", description: "Couldn't set up Pick/Reject/Reviewed tags.", variant: "destructive" }));
+      .catch(() => toast.error("Couldn't set up Pick/Reject/Reviewed tags."));
   }, []);
 
   // Closing the viewer clears the EXIF panel so reopening it starts fresh.
@@ -177,7 +177,7 @@ export default function CullPhotosPage() {
 
   useEffect(() => {
     listAlbums().then(setAlbums).catch(() => {
-      toast({ title: "Error", description: "Failed to load albums.", variant: "destructive" });
+      toast.error("Failed to load albums.");
     });
   }, []);
 
@@ -208,7 +208,7 @@ export default function CullPhotosPage() {
         setTotal(res.total);
         setHasNext(res.hasNext);
       } catch (e: any) {
-        toast({ title: "Error", description: `Failed to load photos: ${e?.error || e?.message || "unknown"}`, variant: "destructive" });
+        toast.error(`Failed to load photos: ${e?.error || e?.message || "unknown"}`);
       } finally {
         reset ? setLoading(false) : setLoadingMore(false);
       }
@@ -278,7 +278,7 @@ export default function CullPhotosPage() {
       await updateAssets({ ids, rating });
     } catch {
       restore(snap);
-      toast({ title: "Error", description: "Failed to set rating.", variant: "destructive" });
+      toast.error("Failed to set rating.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
@@ -286,7 +286,7 @@ export default function CullPhotosPage() {
   const flagAssets = useCallback(async (ids: string[], flag: IFlag) => {
     const { pick, reject } = tagIdsRef.current;
     if (!pick || !reject) {
-      toast({ title: "Hang on", description: "Still preparing Pick/Reject tags…" });
+      toast.info("Hang on", { description: "Still preparing Pick/Reject tags…" });
       return;
     }
     const snap = snapshot(ids);
@@ -303,7 +303,7 @@ export default function CullPhotosPage() {
       }
     } catch {
       restore(snap);
-      toast({ title: "Error", description: "Failed to update flag.", variant: "destructive" });
+      toast.error("Failed to update flag.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
@@ -311,7 +311,7 @@ export default function CullPhotosPage() {
   const reviewAssets = useCallback(async (ids: string[], reviewed: boolean) => {
     const { reviewed: reviewedTagId } = tagIdsRef.current;
     if (!reviewedTagId) {
-      toast({ title: "Hang on", description: "Still preparing the Reviewed tag…" });
+      toast.info("Hang on", { description: "Still preparing the Reviewed tag…" });
       return;
     }
     const snap = snapshot(ids);
@@ -321,7 +321,7 @@ export default function CullPhotosPage() {
       else await removeTagFromAssets(reviewedTagId, ids);
     } catch {
       restore(snap);
-      toast({ title: "Error", description: "Failed to update reviewed status.", variant: "destructive" });
+      toast.error("Failed to update reviewed status.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
@@ -333,7 +333,7 @@ export default function CullPhotosPage() {
       await updateAssets({ ids, isFavorite });
     } catch {
       restore(snap);
-      toast({ title: "Error", description: "Failed to update favorite.", variant: "destructive" });
+      toast.error("Failed to update favorite.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assets]);
@@ -363,9 +363,9 @@ export default function CullPhotosPage() {
     try {
       await updateAssets({ ids, visibility: "archive" });
       removeFromList(ids);
-      toast({ title: `Archived ${ids.length} photo${ids.length === 1 ? "" : "s"}` });
+      toast.success(`Archived ${ids.length} photo${ids.length === 1 ? "" : "s"}`);
     } catch {
-      toast({ title: "Error", description: "Failed to archive.", variant: "destructive" });
+      toast.error("Failed to archive.");
     } finally {
       setBusy(false);
     }
@@ -378,9 +378,9 @@ export default function CullPhotosPage() {
     try {
       await deleteAssets(ids, { force: false }); // Immich trash, NOT permanent
       removeFromList(ids);
-      toast({ title: `Moved ${ids.length} photo${ids.length === 1 ? "" : "s"} to Immich's trash` });
+      toast.success(`Moved ${ids.length} photo${ids.length === 1 ? "" : "s"} to Immich's trash`);
     } catch {
-      toast({ title: "Error", description: "Failed to delete.", variant: "destructive" });
+      toast.error("Failed to delete.");
     } finally {
       setBusy(false);
     }
