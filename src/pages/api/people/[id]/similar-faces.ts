@@ -2,7 +2,7 @@ import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 import { assetFaces, assets, person } from "@/schema";
 import { faceSearch } from "@/schema/faceSearch.schema";
-import { and, avg, cosineDistance, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, avg, count, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 type ISortField = "assetCount" | "updatedAt" | "createdAt";
@@ -87,10 +87,7 @@ export default async function handler(
       )
       .as("target_faces");
 
-    const similarity = sql<number>`1 - (${cosineDistance(
-      sql`target_faces.embedding`,
-      sql`template_faces.embedding`
-    )})`.as("similarity");
+    const similarity = sql<number>`1 - (target_faces.embedding <=> template_faces.embedding)`.as("similarity");
 
     // Every target face compared against every template face.
     const pairs = db
