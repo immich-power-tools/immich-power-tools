@@ -56,6 +56,8 @@ export const ASSET_VIDEO_PATH = (id: string) => BASE_PROXY_ENDPOINT + "/asset/vi
 export const ASSET_GEO_HEATMAP_PATH = BASE_API_ENDPOINT + "/assets/geo-heatmap";
 export const LIST_EMPTY_VIDEOS_PATH = BASE_API_ENDPOINT + "/assets/empty-videos";
 export const LIST_ORPHAN_ASSETS_PATH = BASE_API_ENDPOINT + "/assets/orphan-finder";
+export const FIND_ASSET_BY_CHECKSUM = BASE_API_ENDPOINT + "/assets/checksum";
+export const UPLOAD_ASSET = BASE_API_ENDPOINT + "/assets/upload";
 export const LIST_CULL_ASSETS_PATH = BASE_API_ENDPOINT + "/assets/cull-assets";
 export const ASSET_DETAIL_PATH = (id: string) => BASE_API_ENDPOINT + "/assets/" + id + "/detail";
 

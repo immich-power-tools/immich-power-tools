@@ -8,6 +8,8 @@ import {
   UPDATE_ASSETS_PATH,
   LIST_DUPLICATES_PATH,
   LIST_ORPHAN_ASSETS_PATH,
+  FIND_ASSET_BY_CHECKSUM,
+  UPLOAD_ASSET,
 } from "@/config/routes";
 import { cleanUpAsset } from "@/helpers/asset.helper";
 import API from "@/lib/api";
@@ -123,4 +125,17 @@ export const listOrphanAssets = async (filters: IOrphanFilters): Promise<IAsset[
   if (filters.limit) params.limit = String(filters.limit);
   if (filters.page) params.page = String(filters.page);
   return API.get(LIST_ORPHAN_ASSETS_PATH, params).then((assets) => assets.map(cleanUpAsset));
+}
+
+export interface IFindAssetByChecksum {
+  id: string | null;
+  deletedAt: string | null;
+}
+
+export const findAssetByChecksum = async (checksum: string): Promise<IFindAssetByChecksum> => {
+  return API.get(FIND_ASSET_BY_CHECKSUM, { checksum });
+}
+
+export const uploadAsset = async (asset: File) => {
+  return API.postWithFiles(UPLOAD_ASSET, { asset });
 }

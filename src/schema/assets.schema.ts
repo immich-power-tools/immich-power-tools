@@ -1,4 +1,6 @@
-import { pgTable, uuid, varchar, timestamp, boolean, integer } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, boolean, integer, customType } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer }>({ dataType() { return 'bytea'; } });
 
 export const assets = pgTable('asset', {
   id: uuid('id').defaultRandom().primaryKey().notNull(),
@@ -9,7 +11,7 @@ export const assets = pgTable('asset', {
   fileModifiedAt: timestamp('fileModifiedAt', { withTimezone: true }).notNull(),
   isFavorite: boolean('isFavorite').default(false).notNull(),
   duration: integer('duration'),
-  // checksum: bytea('checksum').notNull(),
+  checksum: bytea('checksum'),
   visibility: varchar('visibility').default('timeline').notNull(),
   livePhotoVideoId: uuid('livePhotoVideoId').references((): any => assets.id, { onDelete: 'set null', onUpdate: 'cascade' }),
   updatedAt: timestamp('updatedAt', { withTimezone: true }).defaultNow().notNull(),
