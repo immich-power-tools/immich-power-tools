@@ -2,6 +2,7 @@ import React from "react";
 import { HelpCircle } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -28,15 +29,17 @@ const REMAPPABLE_ORDER: [ICullShortcutAction, string][] = [
 export default function HelpGuide({ shortcuts }: { shortcuts: Record<ICullShortcutAction, string> }) {
   return (
     <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          size="sm" variant="ghost"
-          className="h-7 w-7 rounded-full border border-blue-500 p-0 text-blue-500 hover:bg-blue-500/10 hover:text-blue-500"
-          title="How Rate & Cull works"
-        >
-          <HelpCircle size={16} />
-        </Button>
-      </DialogTrigger>
+      <Tooltip content="How Rate & Cull works">
+        <DialogTrigger asChild>
+          <Button
+            size="sm" variant="ghost"
+            className="h-7 w-7 rounded-full border border-blue-500 p-0 text-blue-500 hover:bg-blue-500/10 hover:text-blue-500"
+            aria-label="How Rate & Cull works"
+          >
+            <HelpCircle size={16} />
+          </Button>
+        </DialogTrigger>
+      </Tooltip>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>How Rate & Cull works</DialogTitle>

@@ -24,6 +24,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useConfig } from "@/contexts/ConfigContext";
 import { listAlbums } from "@/handlers/api/album.handler";
 import { deleteAssets, updateAssets } from "@/handlers/api/asset.handler";
@@ -533,14 +534,15 @@ export default function CullPhotosPage() {
   }: { value: number | null; size: number; onRate: (n: number | null) => void; mutedClassName?: string }) => (
     <span className="flex items-center">
       {[1, 2, 3, 4, 5].map((n) => (
-        <button
-          key={n}
-          title={`${n} star${n === 1 ? "" : "s"} (key ${n})`}
-          className="p-1 hover:scale-125 transition-transform"
-          onClick={(e) => { e.stopPropagation(); onRate(value === n ? null : n); }}
-        >
-          <Star size={size} className={value !== null && n <= value ? "fill-amber-400 text-amber-400" : mutedClassName} />
-        </button>
+        <Tooltip key={n} content={`${n} star${n === 1 ? "" : "s"} (key ${n})`}>
+          <button
+            aria-label={`${n} star${n === 1 ? "" : "s"} (key ${n})`}
+            className="p-1 hover:scale-125 transition-transform"
+            onClick={(e) => { e.stopPropagation(); onRate(value === n ? null : n); }}
+          >
+            <Star size={size} className={value !== null && n <= value ? "fill-amber-400 text-amber-400" : mutedClassName} />
+          </button>
+        </Tooltip>
       ))}
     </span>
   );
@@ -649,89 +651,106 @@ export default function CullPhotosPage() {
                 { v: "IMAGE", title: "Photos only", Icon: ImageIcon },
                 { v: "VIDEO", title: "Videos only", Icon: Video },
               ] as { v: ICullAssetType; title: string; Icon: typeof Layers }[]).map(({ v, title, Icon }) => (
-                <button
-                  key={v}
-                  type="button"
-                  title={title}
-                  className={cn(
-                    "rounded p-2",
-                    assetTypeFilter === v ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent"
-                  )}
-                  onClick={() => setAssetTypeFilter(v)}
-                >
-                  <Icon size={16} />
-                </button>
+                <Tooltip key={v} content={title}>
+                  <button
+                    type="button"
+                    aria-label={title}
+                    className={cn(
+                      "rounded p-2",
+                      assetTypeFilter === v ? "bg-foreground text-background" : "text-muted-foreground hover:bg-accent"
+                    )}
+                    onClick={() => setAssetTypeFilter(v)}
+                  >
+                    <Icon size={16} />
+                  </button>
+                </Tooltip>
               ))}
             </div>
             {/* Pick status — multi-select */}
             <div className="flex items-center gap-0.5 rounded-md border p-0.5">
-              <button
-                type="button"
-                title="Picked"
-                className={`rounded p-2 ${pickStatusFilter.has("picked") ? "bg-emerald-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
-                onClick={() => togglePickStatus("picked")}
-              >
-                <CheckCircle2 size={16} />
-              </button>
-              <button
-                type="button"
-                title="Rejected"
-                className={`rounded p-2 ${pickStatusFilter.has("rejected") ? "bg-red-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
-                onClick={() => togglePickStatus("rejected")}
-              >
-                <XCircle size={16} />
-              </button>
-              <button
-                type="button"
-                title="Unflagged"
-                className={`rounded p-2 ${pickStatusFilter.has("unflagged") ? "bg-slate-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
-                onClick={() => togglePickStatus("unflagged")}
-              >
-                <Circle size={16} />
-              </button>
+              <Tooltip content="Picked">
+                <button
+                  type="button"
+                  aria-label="Picked"
+                  className={`rounded p-2 ${pickStatusFilter.has("picked") ? "bg-emerald-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
+                  onClick={() => togglePickStatus("picked")}
+                >
+                  <CheckCircle2 size={16} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Rejected">
+                <button
+                  type="button"
+                  aria-label="Rejected"
+                  className={`rounded p-2 ${pickStatusFilter.has("rejected") ? "bg-red-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
+                  onClick={() => togglePickStatus("rejected")}
+                >
+                  <XCircle size={16} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Unflagged">
+                <button
+                  type="button"
+                  aria-label="Unflagged"
+                  className={`rounded p-2 ${pickStatusFilter.has("unflagged") ? "bg-slate-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
+                  onClick={() => togglePickStatus("unflagged")}
+                >
+                  <Circle size={16} />
+                </button>
+              </Tooltip>
             </div>
 
             {/* Star rating — comparator cycles </>/=; 0 stars + "=" means Unrated */}
             <div className="flex items-center gap-1 rounded-md border p-0.5 pl-2">
-              <button
-                type="button"
-                title={`Rating is ${ratingComparator === "eq" ? "exactly" : ratingComparator === "gt" ? "more than" : "less than"} the stars below (click to cycle)`}
-                className="w-4 text-sm font-semibold text-muted-foreground hover:text-foreground"
-                onClick={cycleRatingComparator}
+              <Tooltip
+                content={`Rating is ${ratingComparator === "eq" ? "exactly" : ratingComparator === "gt" ? "more than" : "less than"} the stars below (click to cycle)`}
               >
-                {ratingComparator === "eq" ? "=" : ratingComparator === "gt" ? ">" : "<"}
-              </button>
+                <button
+                  type="button"
+                  aria-label={`Rating is ${ratingComparator === "eq" ? "exactly" : ratingComparator === "gt" ? "more than" : "less than"} the stars below (click to cycle)`}
+                  className="w-4 text-sm font-semibold text-muted-foreground hover:text-foreground"
+                  onClick={cycleRatingComparator}
+                >
+                  {ratingComparator === "eq" ? "=" : ratingComparator === "gt" ? ">" : "<"}
+                </button>
+              </Tooltip>
               <StarRow value={ratingValue} size={18} onRate={setRatingValue} mutedClassName="text-muted-foreground/40" />
             </div>
 
             {/* Review status — multi-select */}
             <div className="flex items-center gap-0.5 rounded-md border p-0.5">
-              <button
-                type="button"
-                title="Reviewed"
-                className={`rounded p-2 ${reviewStatusFilter.has("reviewed") ? "bg-sky-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
-                onClick={() => toggleReviewStatus("reviewed")}
-              >
-                <Glasses size={16} />
-              </button>
-              <button
-                type="button"
-                title="Unreviewed"
-                className={`rounded p-2 ${reviewStatusFilter.has("unreviewed") ? "bg-slate-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
-                onClick={() => toggleReviewStatus("unreviewed")}
-              >
-                <GlassesOff size={16} />
-              </button>
+              <Tooltip content="Reviewed">
+                <button
+                  type="button"
+                  aria-label="Reviewed"
+                  className={`rounded p-2 ${reviewStatusFilter.has("reviewed") ? "bg-sky-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
+                  onClick={() => toggleReviewStatus("reviewed")}
+                >
+                  <Glasses size={16} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Unreviewed">
+                <button
+                  type="button"
+                  aria-label="Unreviewed"
+                  className={`rounded p-2 ${reviewStatusFilter.has("unreviewed") ? "bg-slate-600 text-white" : "text-muted-foreground hover:bg-accent"}`}
+                  onClick={() => toggleReviewStatus("unreviewed")}
+                >
+                  <GlassesOff size={16} />
+                </button>
+              </Tooltip>
             </div>
 
             {/* Sort direction */}
-            <Button
-              variant="default"
-              title={sortOrder === "asc" ? "Oldest first" : "Newest first"}
-              onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
-            >
-              {sortOrder === "asc" ? <SortAsc size={16} /> : <SortDesc size={16} />}
-            </Button>
+            <Tooltip content={sortOrder === "asc" ? "Oldest first" : "Newest first"}>
+              <Button
+                variant="default"
+                aria-label={sortOrder === "asc" ? "Oldest first" : "Newest first"}
+                onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}
+              >
+                {sortOrder === "asc" ? <SortAsc size={16} /> : <SortDesc size={16} />}
+              </Button>
+            </Tooltip>
           </div>
         </div>
 
@@ -821,41 +840,57 @@ export default function CullPhotosPage() {
             <span className="px-1 text-[10px] font-medium text-muted-foreground select-none">
               {displayKey(shortcuts.pick)}/{displayKey(shortcuts.reject)}/{displayKey(shortcuts.unflag)}
             </span>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title={`Pick (${displayKey(shortcuts.pick)})`} onClick={() => flagAssets(selectedIds, "pick")}>
-              <CheckCircle2 size={15} className="text-emerald-500" />
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title={`Reject (${displayKey(shortcuts.reject)})`} onClick={() => flagAssets(selectedIds, "reject")}>
-              <XCircle size={15} className="text-red-500" />
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title={`Unflag (${displayKey(shortcuts.unflag)})`} onClick={() => flagAssets(selectedIds, null)}>
-              <Circle size={15} className="text-muted-foreground" />
-            </Button>
+            <Tooltip content={`Pick (${displayKey(shortcuts.pick)})`}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Pick (${displayKey(shortcuts.pick)})`} onClick={() => flagAssets(selectedIds, "pick")}>
+                <CheckCircle2 size={15} className="text-emerald-500" />
+              </Button>
+            </Tooltip>
+            <Tooltip content={`Reject (${displayKey(shortcuts.reject)})`}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Reject (${displayKey(shortcuts.reject)})`} onClick={() => flagAssets(selectedIds, "reject")}>
+                <XCircle size={15} className="text-red-500" />
+              </Button>
+            </Tooltip>
+            <Tooltip content={`Unflag (${displayKey(shortcuts.unflag)})`}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Unflag (${displayKey(shortcuts.unflag)})`} onClick={() => flagAssets(selectedIds, null)}>
+                <Circle size={15} className="text-muted-foreground" />
+              </Button>
+            </Tooltip>
           </div>
           {/* Review status */}
           <div className="flex items-center gap-0.5 rounded-md border p-0.5">
             <span className="px-1 text-[10px] font-medium text-muted-foreground select-none">{displayKey(shortcuts.reviewed)}</span>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`} onClick={() => reviewAssets(selectedIds, true)}>
-              <Glasses size={15} className="text-sky-500" />
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title="Mark Unreviewed" onClick={() => reviewAssets(selectedIds, false)}>
-              <GlassesOff size={15} className="text-muted-foreground" />
-            </Button>
+            <Tooltip content={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`} onClick={() => reviewAssets(selectedIds, true)}>
+                <Glasses size={15} className="text-sky-500" />
+              </Button>
+            </Tooltip>
+            <Tooltip content="Mark Unreviewed">
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Mark Unreviewed" onClick={() => reviewAssets(selectedIds, false)}>
+                <GlassesOff size={15} className="text-muted-foreground" />
+              </Button>
+            </Tooltip>
           </div>
           {/* Favorite */}
           <div className="flex items-center gap-0.5 rounded-md border p-0.5">
             <span className="px-1 text-[10px] font-medium text-muted-foreground select-none">{displayKey(shortcuts.favorite)}</span>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title={`Favorite (${displayKey(shortcuts.favorite)})`} onClick={() => favoriteAssets(selectedIds, true)}>
-              <Heart size={15} className="fill-pink-500 text-pink-500" />
-            </Button>
-            <Button size="sm" variant="ghost" className="h-7 px-2" title="Unfavorite" onClick={() => favoriteAssets(selectedIds, false)}>
-              <Heart size={15} className="text-muted-foreground" />
-            </Button>
+            <Tooltip content={`Favorite (${displayKey(shortcuts.favorite)})`}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label={`Favorite (${displayKey(shortcuts.favorite)})`} onClick={() => favoriteAssets(selectedIds, true)}>
+                <Heart size={15} className="fill-pink-500 text-pink-500" />
+              </Button>
+            </Tooltip>
+            <Tooltip content="Unfavorite">
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Unfavorite" onClick={() => favoriteAssets(selectedIds, false)}>
+                <Heart size={15} className="text-muted-foreground" />
+              </Button>
+            </Tooltip>
           </div>
           {/* Archive / trash */}
           <div className="flex items-center gap-0.5 rounded-md border p-0.5">
-            <Button size="sm" variant="ghost" className="h-7 px-2" title="Archive (hide from timeline, reversible)" disabled={busy} onClick={() => archiveAssets(selectedIds)}>
-              <Archive size={15} />
-            </Button>
+            <Tooltip content="Archive (hide from timeline, reversible)">
+              <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Archive (hide from timeline, reversible)" disabled={busy} onClick={() => archiveAssets(selectedIds)}>
+                <Archive size={15} />
+              </Button>
+            </Tooltip>
             <AlertDialog
               asChild
               disabled={busy}
@@ -863,14 +898,16 @@ export default function CullPhotosPage() {
               description="They go to Immich's trash (recoverable there until it's emptied), not permanent deletion."
               onConfirm={() => trashAssets(selectedIds)}
             >
-              <Button size="sm" variant="ghost" className="h-7 px-2" title="Move to trash" disabled={busy}>
+              <Button size="sm" variant="ghost" className="h-7 px-2" title="Move to trash" aria-label="Move to trash" disabled={busy}>
                 <Trash2 size={15} className="text-red-500" />
               </Button>
             </AlertDialog>
           </div>
-          <Button size="sm" variant="ghost" title="Clear selection (Esc)" onClick={() => setSelectedIds([])}>
-            <X size={15} />
-          </Button>
+          <Tooltip content="Clear selection (Esc)">
+            <Button size="sm" variant="ghost" aria-label="Clear selection (Esc)" onClick={() => setSelectedIds([])}>
+              <X size={15} />
+            </Button>
+          </Tooltip>
         </FloatingBar>
       )}
 
@@ -885,26 +922,32 @@ export default function CullPhotosPage() {
               {viewerAsset.localDateTime ? String(viewerAsset.localDateTime).slice(0, 10) : ""}
             </span>
             <div className="ml-auto flex items-center gap-1">
-              <a
-                href={`${exImmichUrl}/photos/${viewerAsset.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded p-1 hover:bg-white/10"
-                title="Open in Immich"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ExternalLink size={18} />
-              </a>
-              <button
-                className={`rounded p-1 hover:bg-white/10 ${showExif ? "bg-white/10" : ""}`}
-                title={`Info (${displayKey(shortcuts.info)})`}
-                onClick={(e) => { e.stopPropagation(); setShowExif((v) => !v); }}
-              >
-                <Info size={18} />
-              </button>
-              <button className="rounded p-1 hover:bg-white/10" title="Close (Esc)" onClick={() => setViewerIndex(null)}>
-                <X size={20} />
-              </button>
+              <Tooltip content="Open in Immich">
+                <a
+                  href={`${exImmichUrl}/photos/${viewerAsset.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded p-1 hover:bg-white/10"
+                  aria-label="Open in Immich"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ExternalLink size={18} />
+                </a>
+              </Tooltip>
+              <Tooltip content={`Info (${displayKey(shortcuts.info)})`}>
+                <button
+                  className={`rounded p-1 hover:bg-white/10 ${showExif ? "bg-white/10" : ""}`}
+                  aria-label={`Info (${displayKey(shortcuts.info)})`}
+                  onClick={(e) => { e.stopPropagation(); setShowExif((v) => !v); }}
+                >
+                  <Info size={18} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Close (Esc)">
+                <button className="rounded p-1 hover:bg-white/10" aria-label="Close (Esc)" onClick={() => setViewerIndex(null)}>
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
           </div>
           {showExif && <ExifPanel assetId={viewerAsset.id} />}
@@ -932,22 +975,26 @@ export default function CullPhotosPage() {
           </div>
 
           {/* nav chevrons */}
-          <button
-            className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white hover:bg-black/70 disabled:opacity-20"
-            disabled={viewerIndex === 0}
-            title="Previous (←)"
-            onClick={() => setViewerIndex((i) => Math.max((i ?? 0) - 1, 0))}
-          >
-            <ChevronLeft size={24} />
-          </button>
-          <button
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white hover:bg-black/70 disabled:opacity-20"
-            disabled={viewerIndex === assets.length - 1 && !hasNext}
-            title="Next (→)"
-            onClick={() => setViewerIndex((i) => Math.min((i ?? 0) + 1, assets.length - 1))}
-          >
-            <ChevronRight size={24} />
-          </button>
+          <Tooltip content="Previous (←)">
+            <button
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white hover:bg-black/70 disabled:opacity-20"
+              disabled={viewerIndex === 0}
+              aria-label="Previous (←)"
+              onClick={() => setViewerIndex((i) => Math.max((i ?? 0) - 1, 0))}
+            >
+              <ChevronLeft size={24} />
+            </button>
+          </Tooltip>
+          <Tooltip content="Next (→)">
+            <button
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/40 p-2 text-white hover:bg-black/70 disabled:opacity-20"
+              disabled={viewerIndex === assets.length - 1 && !hasNext}
+              aria-label="Next (→)"
+              onClick={() => setViewerIndex((i) => Math.min((i ?? 0) + 1, assets.length - 1))}
+            >
+              <ChevronRight size={24} />
+            </button>
+          </Tooltip>
 
           {/* bottom overlay: same bordered-cluster + key-hint layout as the
               grid's bulk-action bar, just targeting this one photo. Each
@@ -967,74 +1014,90 @@ export default function CullPhotosPage() {
               <span className={`px-1 text-[10px] font-medium ${viewerMutedHint} select-none`}>
                 {displayKey(shortcuts.pick)}/{displayKey(shortcuts.reject)}/{displayKey(shortcuts.unflag)}
               </span>
-              <button
-                title={`Pick (${displayKey(shortcuts.pick)})`}
-                className={`rounded p-1.5 ${viewerAsset.picked ? "bg-emerald-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => flagAssets([viewerAsset.id], "pick")}
-              >
-                <CheckCircle2 size={15} />
-              </button>
-              <button
-                title={`Reject (${displayKey(shortcuts.reject)})`}
-                className={`rounded p-1.5 ${viewerAsset.rejected ? "bg-red-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => flagAssets([viewerAsset.id], "reject")}
-              >
-                <XCircle size={15} />
-              </button>
-              <button
-                title={`Unflag (${displayKey(shortcuts.unflag)})`}
-                className={`rounded p-1.5 ${!viewerAsset.picked && !viewerAsset.rejected ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => flagAssets([viewerAsset.id], null)}
-              >
-                <Circle size={15} />
-              </button>
+              <Tooltip content={`Pick (${displayKey(shortcuts.pick)})`}>
+                <button
+                  aria-label={`Pick (${displayKey(shortcuts.pick)})`}
+                  className={`rounded p-1.5 ${viewerAsset.picked ? "bg-emerald-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => flagAssets([viewerAsset.id], "pick")}
+                >
+                  <CheckCircle2 size={15} />
+                </button>
+              </Tooltip>
+              <Tooltip content={`Reject (${displayKey(shortcuts.reject)})`}>
+                <button
+                  aria-label={`Reject (${displayKey(shortcuts.reject)})`}
+                  className={`rounded p-1.5 ${viewerAsset.rejected ? "bg-red-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => flagAssets([viewerAsset.id], "reject")}
+                >
+                  <XCircle size={15} />
+                </button>
+              </Tooltip>
+              <Tooltip content={`Unflag (${displayKey(shortcuts.unflag)})`}>
+                <button
+                  aria-label={`Unflag (${displayKey(shortcuts.unflag)})`}
+                  className={`rounded p-1.5 ${!viewerAsset.picked && !viewerAsset.rejected ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => flagAssets([viewerAsset.id], null)}
+                >
+                  <Circle size={15} />
+                </button>
+              </Tooltip>
             </div>
             {/* Review status */}
             <div className={`flex items-center gap-0.5 rounded-md border ${viewerChipBorder} ${viewerChipBg} p-0.5`}>
               <span className={`px-1 text-[10px] font-medium ${viewerMutedHint} select-none`}>{displayKey(shortcuts.reviewed)}</span>
-              <button
-                title={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`}
-                className={`rounded p-1.5 ${viewerAsset.reviewed ? "bg-sky-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => reviewAssets([viewerAsset.id], true)}
-              >
-                <Glasses size={15} />
-              </button>
-              <button
-                title="Mark Unreviewed"
-                className={`rounded p-1.5 ${!viewerAsset.reviewed ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => reviewAssets([viewerAsset.id], false)}
-              >
-                <GlassesOff size={15} />
-              </button>
+              <Tooltip content={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`}>
+                <button
+                  aria-label={`Mark Reviewed (${displayKey(shortcuts.reviewed)})`}
+                  className={`rounded p-1.5 ${viewerAsset.reviewed ? "bg-sky-600 text-white" : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => reviewAssets([viewerAsset.id], true)}
+                >
+                  <Glasses size={15} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Mark Unreviewed">
+                <button
+                  aria-label="Mark Unreviewed"
+                  className={`rounded p-1.5 ${!viewerAsset.reviewed ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => reviewAssets([viewerAsset.id], false)}
+                >
+                  <GlassesOff size={15} />
+                </button>
+              </Tooltip>
             </div>
             {/* Favorite */}
             <div className={`flex items-center gap-0.5 rounded-md border ${viewerChipBorder} ${viewerChipBg} p-0.5`}>
               <span className={`px-1 text-[10px] font-medium ${viewerMutedHint} select-none`}>{displayKey(shortcuts.favorite)}</span>
-              <button
-                title={`Favorite (${displayKey(shortcuts.favorite)})`}
-                className={`rounded p-1.5 ${viewerAsset.isFavorite ? "text-pink-500" : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => favoriteAssets([viewerAsset.id], true)}
-              >
-                <Heart size={15} className={viewerAsset.isFavorite ? "fill-pink-500" : ""} />
-              </button>
-              <button
-                title="Unfavorite"
-                className={`rounded p-1.5 ${!viewerAsset.isFavorite ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
-                onClick={() => favoriteAssets([viewerAsset.id], false)}
-              >
-                <Heart size={15} />
-              </button>
+              <Tooltip content={`Favorite (${displayKey(shortcuts.favorite)})`}>
+                <button
+                  aria-label={`Favorite (${displayKey(shortcuts.favorite)})`}
+                  className={`rounded p-1.5 ${viewerAsset.isFavorite ? "text-pink-500" : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => favoriteAssets([viewerAsset.id], true)}
+                >
+                  <Heart size={15} className={viewerAsset.isFavorite ? "fill-pink-500" : ""} />
+                </button>
+              </Tooltip>
+              <Tooltip content="Unfavorite">
+                <button
+                  aria-label="Unfavorite"
+                  className={`rounded p-1.5 ${!viewerAsset.isFavorite ? viewerOnBg : `${viewerMutedText} ${viewerHoverBg}`}`}
+                  onClick={() => favoriteAssets([viewerAsset.id], false)}
+                >
+                  <Heart size={15} />
+                </button>
+              </Tooltip>
             </div>
             {/* Archive / trash */}
             <div className={`flex items-center gap-0.5 rounded-md border ${viewerChipBorder} ${viewerChipBg} p-0.5`}>
-              <button
-                title="Archive (hide from timeline, reversible)"
-                className={`rounded p-1.5 ${viewerMutedText} ${viewerHoverBg} disabled:opacity-40`}
-                disabled={busy}
-                onClick={() => archiveAssets([viewerAsset.id])}
-              >
-                <Archive size={15} />
-              </button>
+              <Tooltip content="Archive (hide from timeline, reversible)">
+                <button
+                  aria-label="Archive (hide from timeline, reversible)"
+                  className={`rounded p-1.5 ${viewerMutedText} ${viewerHoverBg} disabled:opacity-40`}
+                  disabled={busy}
+                  onClick={() => archiveAssets([viewerAsset.id])}
+                >
+                  <Archive size={15} />
+                </button>
+              </Tooltip>
               <AlertDialog
                 asChild
                 disabled={busy}
@@ -1042,7 +1105,7 @@ export default function CullPhotosPage() {
                 description="It goes to Immich's trash (recoverable there until it's emptied), not permanent deletion."
                 onConfirm={() => trashAssets([viewerAsset.id])}
               >
-                <button className={`rounded p-1.5 text-red-400 ${viewerHoverBg} disabled:opacity-40`} disabled={busy}>
+                <button className={`rounded p-1.5 text-red-400 ${viewerHoverBg} disabled:opacity-40`} title="Move to trash" aria-label="Move to trash" disabled={busy}>
                   <Trash2 size={15} />
                 </button>
               </AlertDialog>

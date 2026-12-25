@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Keyboard, RotateCcw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
@@ -62,15 +63,17 @@ export default function ShortcutSettings({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        <Button
-          size="sm" variant="ghost"
-          className="h-7 w-7 rounded-full border border-muted-foreground/40 p-0 text-muted-foreground hover:bg-muted"
-          title="Customize keyboard shortcuts"
-        >
-          <Keyboard size={16} />
-        </Button>
-      </DialogTrigger>
+      <Tooltip content="Customize keyboard shortcuts">
+        <DialogTrigger asChild>
+          <Button
+            size="sm" variant="ghost"
+            className="h-7 w-7 rounded-full border border-muted-foreground/40 p-0 text-muted-foreground hover:bg-muted"
+            aria-label="Customize keyboard shortcuts"
+          >
+            <Keyboard size={16} />
+          </Button>
+        </DialogTrigger>
+      </Tooltip>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
