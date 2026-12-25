@@ -1,53 +1,39 @@
-// pages/api/proxy.js
-
 import { ENV } from '@/config/environment';
 import { getCurrentUser } from '@/handlers/serverUtils/user.utils';
 import { getUserHeaders } from '@/helpers/user.helper';
+import { streamFromUpstream } from '@/lib/proxyStream';
 import { NextApiRequest, NextApiResponse } from 'next'
 
 export const config = {
   api: {
     bodyParser: false,
+    responseLimit: false,
   },
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== 'GET') {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).json({ message: 'Method Not Allowed' })
   }
-  
-  const { id } = req.query;
-  const targetUrl = `${ENV.IMMICH_URL}/api/assets/${id}/original`;
 
+  const { id } = req.query;
   const user = await getCurrentUser(req);
   if (!user) {
     return res.status(403).json({ message: 'Unauthorized' })
   }
+
+  // Immich's playback endpoint serves the browser-playable (transcoded when
+  // needed) video and supports Range requests; the original may be HEVC/MOV.
+  const targetUrl = `${ENV.IMMICH_URL}/api/assets/${encodeURIComponent(String(id))}/video/playback`;
+
   try {
-    // Forward the request to the target API
-    const response = await fetch(targetUrl, {
-      method: 'GET',
-      headers: getUserHeaders(user, {
-        'Content-Type': 'application/octet-stream',
-      }),
-    })
-
-    if (!response.ok) {
-      console.error('HTTP error:', response)
-      throw new Error(`HTTP error! status: ${response.status}`)
+    const failed = await streamFromUpstream(req, res, targetUrl, getUserHeaders(user));
+    if (failed) {
+      console.error('Video proxy error:', failed.status, await failed.text().catch(() => ''));
+      res.status(failed.status).json({ message: 'Failed to load video' });
     }
-
-    // Get the image data from the response
-    const imageBuffer = await response.arrayBuffer()
-
-    // Set the appropriate headers for the image response
-    res.setHeader('Content-Type', response.headers.get('Content-Type') || 'image/png')
-    res.setHeader('Content-Length', imageBuffer.byteLength)
-
-    // Send the image data
-    res.send(Buffer.from(imageBuffer))
   } catch (error) {
-    console.error('Error:', error)
-    res.status(500).json({ message: 'Internal Server Error' })
+    console.error('Video proxy error:', error);
+    res.status(500).json({ message: 'Internal Server Error' });
   }
 }

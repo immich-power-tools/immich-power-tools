@@ -1,23 +1,17 @@
 import { db } from "@/config/db";
 import { ENV } from "@/config/environment";
-import { count, desc, gte, isNotNull, lte, ne } from "drizzle-orm";
-import { eq, inArray } from "drizzle-orm";
+import { shareAssetConditions, verifyShareToken } from "@/handlers/serverUtils/shareLink.utils";
+import { count, desc, isNotNull, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { assetFaces, assets, exif, person } from "@/schema";
 import { and } from "drizzle-orm";
-import { JsonWebTokenError, sign, verify } from "jsonwebtoken";
+import { JsonWebTokenError, sign } from "jsonwebtoken";
 import { NextApiResponse } from "next";
 
 import { NextApiRequest } from "next";
 import { albums } from "@/schema/albums.schema";
 import { albumsAssetsAssets } from "@/schema/albumAssetsAssets.schema";
 import { ASSET_SHARE_THUMBNAIL_PATH } from "@/config/routes";
-
-interface ShareLinkFilters {
-  personIds: string[];
-  albumIds: string[];
-  startDate: string;
-  endDate: string;
-}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { token } = req.query;
@@ -26,16 +20,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).json({ message: "Token not found" });
     }
 
-    const decoded = verify(token as string, ENV.JWT_SECRET);
-
-    if (!decoded) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
+    const decoded = verifyShareToken(token);
 
     const newPreviewToken = sign({ token: token }, ENV.JWT_SECRET, {
       expiresIn: "2m"
     });
-    const { personIds, albumIds, startDate, endDate } = decoded as ShareLinkFilters;
 
     const dbPeople = await db.select({
       id: person.personGroupId,
@@ -52,13 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .innerJoin(albums, eq(albumsAssetsAssets.albumId, albums.id))
       .innerJoin(exif, eq(exif.assetId, assets.id))
       .where(and(
-        personIds?.length > 0 ? inArray(assetFaces.personGroupId, personIds) : undefined,
-        albumIds?.length > 0 ? inArray(albums.id, albumIds) : undefined,
-        startDate ? gte(assets.createdAt, new Date(startDate)) : undefined,
-        endDate ? lte(assets.createdAt, new Date(endDate)) : undefined,
-        eq(assets.status, "active"),
-        eq(assets.visibility, "timeline"),
-        eq(assets.isOffline, false),
+        ...shareAssetConditions(decoded),
         isNotNull(person.personGroupId),
         ne(person.name, "")
       ))

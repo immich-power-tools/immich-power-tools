@@ -41,6 +41,45 @@ export const ensurePowerToolsTag = async (headers: HeadersRecord) => {
   return (await createResponse.json()) as ImmichTagResponse;
 };
 
+// Shared-import endpoints fetch from servers the user names. These helpers
+// keep that input from reshaping the request or the response.
+
+/** Origin of a user-supplied remote server URL; null unless http(s). */
+export const parseRemoteOrigin = (input: unknown): string | null => {
+  if (typeof input !== "string") return null;
+  try {
+    const url = new URL(input.trim());
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Encodes a relative file path segment by segment; rejects "." and "..". */
+export const encodeRelativePath = (path: string): string => {
+  const segments = path.split("/").filter(Boolean);
+  if (segments.length === 0 || segments.some((s) => s === "." || s === "..")) {
+    throw new Error("Invalid file path");
+  }
+  return segments.map(encodeURIComponent).join("/");
+};
+
+/**
+ * Headers for media proxied from a remote server, so a hostile upstream
+ * can't serve HTML/SVG that runs as script on this origin.
+ */
+export const setProxiedMediaHeaders = (
+  res: { setHeader: (name: string, value: string) => unknown },
+  upstreamContentType: string | null,
+  kind: "image" | "video"
+) => {
+  const type = (upstreamContentType ?? "").split(";")[0].trim().toLowerCase();
+  const allowed = type.startsWith(`${kind}/`) && !type.includes("svg");
+  res.setHeader("Content-Type", allowed ? type : "application/octet-stream");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+};
+
 export const inferAssetTypeFromName = (fileName: string): "IMAGE" | "VIDEO" => {
   const extension = fileName.split(".").pop()?.toLowerCase();
   if (!extension) return "IMAGE";
@@ -225,7 +264,7 @@ export const fetchSourceAssetChecksum = async (
 ): Promise<string | null> => {
   try {
     const res = await fetch(
-      `${origin}/api/assets/${assetId}?key=${encodeURIComponent(key)}`,
+      `${origin}/api/assets/${encodeURIComponent(assetId)}?key=${encodeURIComponent(key)}`,
       { headers: { accept: "application/json" } }
     );
     if (!res.ok) return null;

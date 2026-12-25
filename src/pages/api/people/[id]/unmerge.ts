@@ -1,9 +1,9 @@
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
-import { assetFaces, person } from "@/schema";
+import { assetFaces, assets, person } from "@/schema";
 import { getUserHeaders } from "@/helpers/user.helper";
 import { ENV } from "@/config/environment";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 export default async function handler(
@@ -31,7 +31,7 @@ export default async function handler(
     const personRecords = await db
       .select()
       .from(person)
-      .where(and(eq(person.id, id), eq(person.ownerId, currentUser.id)))
+      .where(and(eq(person.personGroupId, id), eq(person.ownerId, currentUser.id)))
       .limit(1);
 
     if (!personRecords?.[0]) {
@@ -40,10 +40,17 @@ export default async function handler(
 
     // Verify the faces actually belong to this person
     const facesToMove = await db
-      .select()
+      .select({ id: assetFaces.id, assetId: assetFaces.assetId })
       .from(assetFaces)
+      .innerJoin(assets, and(eq(assets.id, assetFaces.assetId), isNull(assets.deletedAt)))
       .where(
-        and(eq(assetFaces.personId, id), inArray(assetFaces.id, faceIds))
+        and(
+          eq(assetFaces.personGroupId, id),
+          inArray(assetFaces.id, faceIds),
+          eq(assetFaces.ownerId, currentUser.id),
+          isNull(assetFaces.deletedAt),
+          eq(assets.ownerId, currentUser.id)
+        )
       );
 
     if (facesToMove.length === 0) {
@@ -80,7 +87,7 @@ export default async function handler(
         .from(person)
         .where(
           and(
-            eq(person.id, newPersonId),
+            eq(person.personGroupId, newPersonId),
             eq(person.ownerId, currentUser.id)
           )
         )
@@ -113,10 +120,10 @@ export default async function handler(
     if (succeeded === 0 && failed > 0) {
       await db
         .update(assetFaces)
-        .set({ personId: newPersonId })
+        .set({ personGroupId: newPersonId })
         .where(
           and(
-            eq(assetFaces.personId, id),
+            eq(assetFaces.personGroupId, id),
             inArray(assetFaces.id, faceIds)
           )
         );

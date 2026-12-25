@@ -20,13 +20,14 @@ export default async function handler(
       city?: string;
     };
 
+    // Queries bind these as parameters; validating the format here gives a
+    // clean 400 instead of a Postgres cast error.
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
     if (groupBy === "trip") {
       if (!startDate || !endDate) {
         return res.status(400).json({ error: "startDate and endDate are required (YYYY-MM-DD)" });
       }
-      // Interpolated into raw SQL below, so reject anything that isn't a
-      // plain date to keep this endpoint from becoming an injection vector.
-      const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
       if (!DATE_RE.test(startDate) || !DATE_RE.test(endDate)) {
         return res.status(400).json({ error: "Invalid date format, expected YYYY-MM-DD" });
       }
@@ -37,12 +38,13 @@ export default async function handler(
     if (!startDate) {
       return res.status(400).json({ error: "startDate is required (YYYY-MM-DD)" });
     }
+    if (!DATE_RE.test(startDate)) {
+      return res.status(400).json({ error: "Invalid date format, expected YYYY-MM-DD" });
+    }
     const cleaned = await fetchDayAssets(currentUser.id, startDate);
     return res.status(200).json(cleaned);
   } catch (error: any) {
     console.error(error);
-    res.status(500).json({
-      error: error?.message,
-    });
+    res.status(500).json({ error: "Failed to fetch potential album assets" });
   }
 }

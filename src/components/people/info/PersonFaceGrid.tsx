@@ -334,7 +334,7 @@ export default function PersonFaceGrid({ personId, personName }: PersonFaceGridP
   const [openClusterId, setOpenClusterId] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { exImmichUrl } = useConfig();
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const handleThresholdChange = useCallback((value: number) => {
     setThreshold(value);

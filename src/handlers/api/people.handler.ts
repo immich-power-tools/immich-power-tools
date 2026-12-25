@@ -1,4 +1,4 @@
-import { LIST_PEOPLE_PATH, MERGE_PERSON_PATH, PERSON_FACES_PATH, SEARCH_PEOPLE_PATH, SIMILAR_FACES_PATH, UNMERGE_FACES_PATH, UPDATE_PERSON_PATH } from "@/config/routes"
+import { LIST_PEOPLE_PATH, MERGE_PERSON_PATH, PERSON_FACE_CLUSTERS_PATH, SEARCH_PEOPLE_PATH, SIMILAR_FACES_PATH, UNMERGE_FACES_PATH, UPDATE_PERSON_PATH } from "@/config/routes"
 import { cleanUpPerson } from "@/helpers/person.helper";
 import API from "@/lib/api"
 import { IFaceClustersResponse, IPeopleListResponse, IPerson } from "@/types/person"
@@ -52,7 +52,7 @@ export const listSimilarFaces = (id: string, params: IListSimilarFacesParams) =>
 }
 
 export const listPersonFaceClusters = (id: string, threshold?: number): Promise<IFaceClustersResponse> => {
-  return API.get(PERSON_FACES_PATH(id), threshold ? { threshold } : {});
+  return API.get(PERSON_FACE_CLUSTERS_PATH(id), threshold ? { threshold } : {});
 }
 
 export const unmergeFaces = (id: string, faceIds: string[], targetPersonId?: string) => {
