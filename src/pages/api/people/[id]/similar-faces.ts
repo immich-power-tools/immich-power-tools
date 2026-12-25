@@ -1,9 +1,9 @@
 // Next.js API route support: https://nextjs.org/docs/api-routes/introduction
 import { db } from "@/config/db";
 import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
-import { assetFaces, person } from "@/schema";
+import { assetFaces, assets, person } from "@/schema";
 import { faceSearch } from "@/schema/faceSearch.schema";
-import { and, cosineDistance, desc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, cosineDistance, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 type ISortField = "assetCount" | "updatedAt" | "createdAt";
@@ -88,6 +88,10 @@ export default async function handler(
       .from(faceSearch)
       .leftJoin(assetFaces, eq(assetFaces.id, faceSearch.faceId))
       .innerJoin(person, eq(person.personGroupId, assetFaces.personGroupId))
+      .innerJoin(
+        assets,
+        and(eq(assets.id, assetFaces.assetId), isNull(assets.deletedAt))
+      )
 
       .where(
         and(
