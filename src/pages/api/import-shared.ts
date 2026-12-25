@@ -1,5 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { detectNextcloud, checkPasswordProtection, listNextcloudFiles } from "./import-shared/nextcloud";
+import { detectEnte, fetchEnteAlbum } from "./import-shared/ente";
+import { parseRemoteOrigin } from "./import-shared/helpers";
+import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 
 interface IAlbumContributorCount {
   userId: string;
@@ -47,6 +50,10 @@ interface IImportSharedAsset {
   location?: string | null;
   thumbhash?: string | null;
   fileSizeInByte?: number | null;
+  // Ente-specific encryption artifacts (optional)
+  enteFileKey?: string;
+  enteFileDecryptionHeader?: string;
+  enteThumbnailDecryptionHeader?: string;
 }
 
 interface ITimeBucketAssets {
@@ -74,7 +81,7 @@ interface IImportSharedAlbum {
 }
 
 interface IImportSharedResponse {
-  platform: "immich" | "nextcloud";
+  platform: "immich" | "nextcloud" | "ente";
   link: string;
   origin: string;
   key: string;
@@ -88,6 +95,9 @@ interface IImportSharedResponse {
     showMetadata?: boolean;
   };
   album: IImportSharedAlbum | null;
+  // Ente-specific (optional)
+  enteApiBase?: string;
+  enteAlbumKey?: string;
 }
 
 const respondWithError = (res: NextApiResponse, status: number, message: string) => {
@@ -99,17 +109,16 @@ const parseSharedLink = (link: string) => {
   if (!trimmed) {
     return null;
   }
-  try {
-    const url = new URL(trimmed);
-    const segments = url.pathname.split("/").filter(Boolean);
-    const key = segments.pop();
-    if (!key) {
-      return null;
-    }
-    return { key, origin: url.origin, original: trimmed };
-  } catch (_err) {
+  const origin = parseRemoteOrigin(trimmed);
+  if (!origin) {
     return null;
   }
+  const segments = new URL(trimmed).pathname.split("/").filter(Boolean);
+  const key = segments.pop();
+  if (!key) {
+    return null;
+  }
+  return { key, origin, original: trimmed };
 };
 
 const enumerateAlbumAssets = async (
@@ -118,13 +127,13 @@ const enumerateAlbumAssets = async (
   authQuery: string
 ): Promise<IImportSharedAsset[]> => {
   const buckets = await fetchJson<{ timeBucket: string }[]>(
-    `${origin}/api/timeline/buckets?albumId=${albumId}&${authQuery}`
+    `${origin}/api/timeline/buckets?albumId=${encodeURIComponent(albumId)}&${authQuery}`
   );
 
   const assets: IImportSharedAsset[] = [];
   for (const bucket of buckets) {
     const columns = await fetchJson<ITimeBucketAssets>(
-      `${origin}/api/timeline/bucket?albumId=${albumId}&timeBucket=${encodeURIComponent(bucket.timeBucket)}&${authQuery}`
+      `${origin}/api/timeline/bucket?albumId=${encodeURIComponent(albumId)}&timeBucket=${encodeURIComponent(bucket.timeBucket)}&${authQuery}`
     );
     const count = columns.id?.length ?? 0;
     for (let i = 0; i < count; i++) {
@@ -164,7 +173,8 @@ const fetchJson = async <T>(url: string) => {
       (err as any).code = "INVALID_PASSWORD";
       throw err;
     }
-    throw new Error(`Request failed for ${url} (status ${response.status})`);
+    // url carries the share key/password: keep it out of the message.
+    throw new Error(`Request to the shared server failed (status ${response.status})`);
   }
   return (await response.json()) as T;
 };
@@ -173,6 +183,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return respondWithError(res, 405, "Method Not Allowed");
+  }
+
+  const currentUser = await getCurrentUser(req);
+  if (!currentUser) {
+    return respondWithError(res, 401, "Unauthorized");
   }
 
   const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
@@ -262,15 +277,91 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
+  // ── Ente flow ──
+  const ente = detectEnte(link);
+  if (ente) {
+    try {
+      const result = await fetchEnteAlbum(link);
+
+      const assets: IImportSharedAsset[] = result.files.map((f) => ({
+        id: f.id,
+        originalFileName: f.title,
+        type: f.type,
+        fileCreatedAt: f.creationTime
+          ? new Date(f.creationTime / 1000).toISOString()
+          : null,
+        localDateTime: f.modificationTime
+          ? new Date(f.modificationTime / 1000).toISOString()
+          : null,
+        description: null,
+        location: null,
+        thumbhash: null,
+        fileSizeInByte: f.fileSize ?? null,
+        enteFileKey: f.fileKey,
+        enteFileDecryptionHeader: f.fileDecryptionHeader,
+        enteThumbnailDecryptionHeader: f.thumbnailDecryptionHeader,
+      }));
+
+      const dates = result.files
+        .map((f) => f.creationTime)
+        .filter((t) => t > 0);
+      const startDate =
+        dates.length > 0
+          ? new Date(Math.min(...dates) / 1000).toISOString()
+          : null;
+      const endDate =
+        dates.length > 0
+          ? new Date(Math.max(...dates) / 1000).toISOString()
+          : null;
+
+      const responseBody: IImportSharedResponse = {
+        platform: "ente",
+        link: link.trim(),
+        origin: result.apiBase,
+        key: result.token,
+        sharedLink: {
+          id: result.token,
+          type: "ALBUM",
+          createdAt: new Date().toISOString(),
+          expiresAt: null,
+          allowUpload: false,
+          allowDownload: true,
+          showMetadata: true,
+        },
+        album: {
+          albumName: result.albumName,
+          assetCount: assets.length,
+          owner: null,
+          description: null,
+          startDate,
+          endDate,
+          shared: true,
+          hasSharedLink: true,
+          lastModifiedAssetTimestamp: endDate,
+          order: null,
+          contributorCounts: [],
+          assets,
+        },
+        enteApiBase: result.apiBase,
+        enteAlbumKey: result.albumKeyB58,
+      };
+
+      return res.status(200).json(responseBody);
+    } catch (error: any) {
+      console.error("Ente import shared error", error);
+      return respondWithError(res, 500, error?.message ?? "Failed to fetch Ente album");
+    }
+  }
+
   // ── Immich flow ──
   const parsed = parseSharedLink(link);
   if (!parsed) {
-    return respondWithError(res, 400, "Invalid share link. Supported: Immich or Nextcloud share URLs.");
+    return respondWithError(res, 400, "Invalid share link. Supported: Immich, Nextcloud, or Ente share URLs.");
   }
 
   const authQuery = password
-    ? `key=${parsed.key}&password=${encodeURIComponent(password)}`
-    : `key=${parsed.key}`;
+    ? `key=${encodeURIComponent(parsed.key)}&password=${encodeURIComponent(password)}`
+    : `key=${encodeURIComponent(parsed.key)}`;
 
   try {
     const sharedLink = await fetchJson<ImmichSharedLinkResponse>(
@@ -282,7 +373,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (albumId) {
       const album = await fetchJson<ImmichAlbumResponse>(
-        `${parsed.origin}/api/albums/${albumId}?${authQuery}`
+        `${parsed.origin}/api/albums/${encodeURIComponent(albumId)}?${authQuery}`
       );
 
       const assets = await enumerateAlbumAssets(parsed.origin, albumId, authQuery);

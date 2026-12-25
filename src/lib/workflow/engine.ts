@@ -3,7 +3,7 @@ import { db } from "@/config/db";
 import { workflows, workflowNodes, workflowEdges, workflowRuns, workflowProcessedAssets } from "@/db/schema/workflows.schema";
 import { assets } from "@/schema/assets.schema";
 import { exif } from "@/schema";
-import { eq, and, desc, gte, isNull, inArray, sql, ne } from "drizzle-orm";
+import { eq, and, desc, gt, gte, isNull, inArray, sql, ne, SQL } from "drizzle-orm";
 import { buildConditions } from "./conditionBuilder";
 import { executeAction } from "./actionExecutor";
 import { IUser } from "@/types/user";
@@ -11,12 +11,65 @@ import { randomUUID } from "crypto";
 
 const PREFIX = "[Workflow]";
 
+// The run result is stored as JSON in workflow_runs.result and only ever used
+// to show thumbnails (max 50 in any view) plus a total count. Persisting every
+// processed asset id made this column reach ~1.6MB/run; store a small sample
+// plus an explicit total instead.
+const RESULT_ASSET_SAMPLE = 50;
+
 function log(runId: string, ...args: any[]) {
   console.log(`${PREFIX} [run:${runId.slice(0, 8)}]`, ...args);
 }
 
 function logError(runId: string, ...args: any[]) {
   console.error(`${PREFIX} [run:${runId.slice(0, 8)}]`, ...args);
+}
+
+const QUERY_BATCH_SIZE = 5000;
+
+// Keyset-paginate an asset query so large libraries aren't silently truncated.
+// fetchBatch must ORDER BY assets.id and apply gt(assets.id, afterId) when given.
+async function fetchAllBatches<T extends { id: string }>(
+  fetchBatch: (afterId: string | null, limit: number) => Promise<T[]>,
+): Promise<T[]> {
+  const all: T[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const batch = await fetchBatch(cursor, QUERY_BATCH_SIZE);
+    all.push(...batch);
+    if (batch.length < QUERY_BATCH_SIZE) break;
+    cursor = batch[batch.length - 1].id;
+  }
+  return all;
+}
+
+// Evaluate condition clauses against an incoming asset set (chunked to keep
+// IN-lists bounded), or against the whole library when scopeIds is null.
+async function queryConditionMatches(whereClauses: SQL[], scopeIds: string[] | null): Promise<string[]> {
+  if (scopeIds !== null) {
+    const matched: string[] = [];
+    for (let i = 0; i < scopeIds.length; i += QUERY_BATCH_SIZE) {
+      const chunk = scopeIds.slice(i, i + QUERY_BATCH_SIZE);
+      const rows = await db
+        .selectDistinctOn([assets.id], { id: assets.id })
+        .from(assets)
+        .leftJoin(exif, eq(assets.id, exif.assetId))
+        .where(and(...whereClauses, inArray(assets.id, chunk)));
+      matched.push(...rows.map((r) => r.id));
+    }
+    return matched;
+  }
+
+  const rows = await fetchAllBatches((afterId, limit) =>
+    db
+      .selectDistinctOn([assets.id], { id: assets.id })
+      .from(assets)
+      .leftJoin(exif, eq(assets.id, exif.assetId))
+      .where(and(...whereClauses, ...(afterId ? [gt(assets.id, afterId)] : [])))
+      .orderBy(assets.id)
+      .limit(limit)
+  );
+  return rows.map((r) => r.id);
 }
 
 async function resolveAssetTrigger(
@@ -80,21 +133,27 @@ async function resolveAssetTrigger(
   let candidateIds: string[];
 
   if (subType === "new_asset") {
-    const rows = await db
-      .selectDistinctOn([assets.id], { id: assets.id })
-      .from(assets)
-      .where(and(...baseConditions, gte(assets.createdAt, sinceDate)))
-      .limit(10000);
+    const rows = await fetchAllBatches((afterId, limit) =>
+      db
+        .selectDistinctOn([assets.id], { id: assets.id })
+        .from(assets)
+        .where(and(...baseConditions, gte(assets.createdAt, sinceDate), ...(afterId ? [gt(assets.id, afterId)] : [])))
+        .orderBy(assets.id)
+        .limit(limit)
+    );
     const totalCandidates = rows.length;
     // For new_asset: skip any asset we've ever processed
     candidateIds = rows.map((r) => r.id).filter((id) => !processedMap?.has(id));
     log(runId, `Trigger [new_asset]: ${totalCandidates} candidates, ${totalCandidates - candidateIds.length} already processed, ${candidateIds.length} remaining`);
   } else if (subType === "asset_updated") {
-    const rows = await db
-      .selectDistinctOn([assets.id], { id: assets.id, updatedAt: assets.updatedAt })
-      .from(assets)
-      .where(and(...baseConditions, gte(assets.updatedAt, sinceDate)))
-      .limit(10000);
+    const rows = await fetchAllBatches((afterId, limit) =>
+      db
+        .selectDistinctOn([assets.id], { id: assets.id, updatedAt: assets.updatedAt })
+        .from(assets)
+        .where(and(...baseConditions, gte(assets.updatedAt, sinceDate), ...(afterId ? [gt(assets.id, afterId)] : [])))
+        .orderBy(assets.id)
+        .limit(limit)
+    );
     const totalCandidates = rows.length;
     // For asset_updated: only skip if we processed it AFTER its current updatedAt
     candidateIds = rows
@@ -107,11 +166,14 @@ async function resolveAssetTrigger(
     log(runId, `Trigger [asset_updated]: ${totalCandidates} candidates, ${totalCandidates - candidateIds.length} skipped (not updated since processing), ${candidateIds.length} remaining`);
   } else {
     // all_assets — no dedup
-    const rows = await db
-      .selectDistinctOn([assets.id], { id: assets.id })
-      .from(assets)
-      .where(and(...baseConditions))
-      .limit(10000);
+    const rows = await fetchAllBatches((afterId, limit) =>
+      db
+        .selectDistinctOn([assets.id], { id: assets.id })
+        .from(assets)
+        .where(and(...baseConditions, ...(afterId ? [gt(assets.id, afterId)] : [])))
+        .orderBy(assets.id)
+        .limit(limit)
+    );
     log(runId, `Trigger [all_assets]: ${rows.length} assets found`);
     return rows.map((r) => r.id);
   }
@@ -132,6 +194,7 @@ interface DebugStep {
 
 interface RunResult {
   matchedAssets: number;
+  assetCount: number;
   assetIds: string[];
   actions: any[];
   debug?: DebugStep[];
@@ -185,7 +248,7 @@ export async function executeWorkflow(
 
     log(runId, `Found ${triggerNodes.length} trigger node(s): ${triggerNodes.map(n => n.subType).join(", ")}`);
 
-    const result: RunResult = { matchedAssets: 0, assetIds: [], actions: [] };
+    const result: RunResult = { matchedAssets: 0, assetCount: 0, assetIds: [], actions: [] };
     const debugSteps: DebugStep[] = [];
     const allProcessedAssetIds = new Set<string>();
 
@@ -211,7 +274,7 @@ export async function executeWorkflow(
         label: `Asset Trigger: ${triggerNode.subType}`,
         inputAssets: 0,
         outputAssets: { out: assetIds.length },
-        assetIds: assetIds.slice(0, 100),
+        assetIds: assetIds.slice(0, RESULT_ASSET_SAMPLE),
         detail: `Lookback: ${lookback}m, Found ${assetIds.length} assets`,
       });
 
@@ -244,19 +307,8 @@ export async function executeWorkflow(
 
           const whereClauses = buildConditions(conditions, user.id);
 
-          // Scope to incoming assets if available
-          if (assetIds !== null && assetIds.length > 0) {
-            whereClauses.push(inArray(assets.id, assetIds));
-          }
-
-          const matchedRows = await db
-            .selectDistinctOn([assets.id], { id: assets.id })
-            .from(assets)
-            .leftJoin(exif, eq(assets.id, exif.assetId))
-            .where(and(...whereClauses))
-            .limit(10000);
-
-          const matchedIds = matchedRows.map((r) => r.id);
+          // Scoped to incoming assets (chunked) when available
+          const matchedIds = await queryConditionMatches(whereClauses, assetIds);
           const matchedSet = new Set(matchedIds);
 
           let trueIds = matchedIds;
@@ -276,7 +328,7 @@ export async function executeWorkflow(
             label: `IF (${conditions.length} conditions)`,
             inputAssets: assetIds?.length || 0,
             outputAssets: { true: trueIds.length, false: falseIds.length },
-            assetIds: trueIds.slice(0, 100),
+            assetIds: trueIds.slice(0, RESULT_ASSET_SAMPLE),
             detail: `Matched: ${trueIds.length} true, ${falseIds.length} false`,
           });
 
@@ -298,19 +350,8 @@ export async function executeWorkflow(
 
             const whereClauses = buildConditions(c.conditions || [], user.id);
 
-            // Scope to remaining assets if available
-            if (remaining !== null && remaining.length > 0) {
-              whereClauses.push(inArray(assets.id, remaining));
-            }
-
-            const matchedRows = await db
-              .selectDistinctOn([assets.id], { id: assets.id })
-              .from(assets)
-              .leftJoin(exif, eq(assets.id, exif.assetId))
-              .where(and(...whereClauses))
-              .limit(10000);
-
-            const matchedIds = matchedRows.map((r) => r.id);
+            // Scoped to remaining assets (chunked) when available
+            const matchedIds = await queryConditionMatches(whereClauses, remaining);
             const matchedSet = new Set(matchedIds);
             let caseIds: string[];
 
@@ -362,14 +403,14 @@ export async function executeWorkflow(
           label: `Action: ${node.subType}`,
           inputAssets: actionAssetIds.length,
           outputAssets: {},
-          assetIds: actionAssetIds.slice(0, 100),
+          assetIds: actionAssetIds.slice(0, RESULT_ASSET_SAMPLE),
           detail: isDebug ? `DRY RUN — would process ${actionAssetIds.length} assets` : `Processing ${actionAssetIds.length} assets`,
         });
 
         if (!isDebug && actionAssetIds.length > 0) {
           const actionResult = await executeAction(node.subType, config, actionAssetIds, user);
           log(runId, `ACTION [${node.subType}] completed: ${actionResult.assetsProcessed} processed${actionResult.albumName ? ` → "${actionResult.albumName}"` : ""}${actionResult.error ? ` ERROR: ${actionResult.error}` : ""}`);
-          result.actions.push({ ...actionResult, assetIds: actionAssetIds });
+          result.actions.push({ ...actionResult, assetIds: actionAssetIds.slice(0, RESULT_ASSET_SAMPLE) });
 
           // Record processed assets to prevent reprocessing
           if (actionAssetIds.length > 0) {
@@ -382,7 +423,10 @@ export async function executeWorkflow(
                   assetId,
                   runId,
                 }))
-              );
+              ).onConflictDoUpdate({
+                target: [workflowProcessedAssets.workflowId, workflowProcessedAssets.assetId],
+                set: { runId, processedAt: new Date() },
+              });
             }
             log(runId, `Recorded ${actionAssetIds.length} assets as processed`);
           }
@@ -390,9 +434,11 @@ export async function executeWorkflow(
       }
     }
 
-    // Finalize result
-    result.assetIds = Array.from(allProcessedAssetIds);
-    result.matchedAssets = result.assetIds.length;
+    // Finalize result — keep the full count but only a sample of the ids.
+    const allProcessedIds = Array.from(allProcessedAssetIds);
+    result.assetCount = allProcessedIds.length;
+    result.assetIds = allProcessedIds.slice(0, RESULT_ASSET_SAMPLE);
+    result.matchedAssets = allProcessedIds.length;
     result.debug = debugSteps;
 
     // Update run record

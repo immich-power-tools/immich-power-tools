@@ -1,5 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { Readable } from "stream";
+import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
+import { encodeRelativePath, parseRemoteOrigin, setProxiedMediaHeaders } from "./helpers";
 
 const respondWithError = (res: NextApiResponse, status: number, message: string) => {
   return res.status(status).json({ error: message });
@@ -21,23 +23,22 @@ const validateParams = (req: NextApiRequest) => {
   const resolvedPlatform = typeof platform === "string" ? platform : "immich";
   const resolvedPassword = typeof password === "string" ? password : "";
 
-  try {
-    const parsedOrigin = new URL(origin);
-    return {
-      origin: parsedOrigin.origin,
-      assetId,
-      key,
-      platform: resolvedPlatform,
-      password: resolvedPassword,
-      thumbhash: typeof thumbhash === "string" ? thumbhash : undefined,
-    };
-  } catch (_err) {
+  const parsedOrigin = parseRemoteOrigin(origin);
+  if (!parsedOrigin) {
     return { error: "Invalid origin provided" };
   }
+  return {
+    origin: parsedOrigin,
+    assetId,
+    key,
+    platform: resolvedPlatform,
+    password: resolvedPassword,
+    thumbhash: typeof thumbhash === "string" ? thumbhash : undefined,
+  };
 };
 
+// Content-Type is not passed through as-is: see setProxiedMediaHeaders.
 const passthroughHeaders = [
-  "content-type",
   "content-length",
   "content-range",
   "accept-ranges",
@@ -50,18 +51,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return respondWithError(res, 405, "Method Not Allowed");
   }
 
+  const currentUser = await getCurrentUser(req);
+  if (!currentUser) {
+    return respondWithError(res, 401, "Unauthorized");
+  }
+
   const params = validateParams(req);
   if ("error" in params) {
     return respondWithError(res, 400, params.error as string);
   }
 
   try {
+    // Ente videos are encrypted — full decryption for preview is too expensive
+    if (params.platform === "ente") {
+      return respondWithError(res, 501, "Video preview is not available for Ente imports");
+    }
+
     let targetUrl: string;
     let fetchHeaders: Record<string, string>;
 
     if (params.platform === "nextcloud") {
       // Nextcloud: stream via WebDAV
-      targetUrl = `${params.origin}/public.php/dav/files/${params.key}/${params.assetId}`;
+      targetUrl = `${params.origin}/public.php/dav/files/${encodeURIComponent(params.key)}/${encodeRelativePath(params.assetId)}`;
       const basicAuth = Buffer.from(`${params.key}:${params.password}`).toString("base64");
       fetchHeaders = {
         Authorization: `Basic ${basicAuth}`,
@@ -74,7 +85,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (params.thumbhash) {
         search.set("c", params.thumbhash);
       }
-      targetUrl = `${params.origin}/api/assets/${params.assetId}/video/playback?${search.toString()}`;
+      targetUrl = `${params.origin}/api/assets/${encodeURIComponent(params.assetId)}/video/playback?${search.toString()}`;
       fetchHeaders = {
         accept: "video/*",
         ...(req.headers.range ? { range: req.headers.range } : {}),
@@ -91,6 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return respondWithError(res, upstream.status, "Failed to fetch video playback");
     }
 
+    setProxiedMediaHeaders(res, upstream.headers.get("content-type"), "video");
     passthroughHeaders.forEach((header) => {
       const value = upstream.headers.get(header);
       if (value) {
@@ -110,6 +122,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   } catch (error: any) {
     console.error("Video playback proxy error", error);
-    return respondWithError(res, 500, error?.message ?? "Video playback proxy failed");
+    return respondWithError(res, 500, "Video playback proxy failed");
   }
 }
