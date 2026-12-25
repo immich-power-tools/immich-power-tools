@@ -25,7 +25,9 @@ export default async function handler(
   const user = await loginUser(email, password);
   if (user) {
     res.setHeader("Set-Cookie", serializeCookie(appConfig.sessionCookieName, user.accessToken));
-    return res.status(200).json(user);
+    // The session token goes only into the HttpOnly cookie, not to page scripts.
+    const { accessToken: _accessToken, ...publicUser } = user;
+    return res.status(200).json(publicUser);
   }
   else {
     return res.status(403).json({ message: "Invalid User Credentials" });
