@@ -6,6 +6,7 @@ import {
   HeadersRecord,
   ensurePowerToolsTag,
   tagAssetWithPowerTools,
+  parseRemoteOrigin,
 } from "./helpers";
 
 const respondWithError = (res: NextApiResponse, status: number, message: string) => {
@@ -32,17 +33,15 @@ const validatePayload = (payload: any) => {
     return { error: "Field 'key' is required" };
   }
 
-  let parsedOrigin: URL | null = null;
-  try {
-    parsedOrigin = new URL(origin);
-  } catch (_err) {
+  const parsedOrigin = parseRemoteOrigin(origin);
+  if (!parsedOrigin) {
     return { error: "Invalid origin provided" };
   }
 
   return {
     assetId,
     key,
-    origin: parsedOrigin.origin,
+    origin: parsedOrigin,
   };
 };
 
@@ -77,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const assetResponse = await fetch(
-      `${params.origin}/api/assets/${params.assetId}?key=${params.key}`,
+      `${params.origin}/api/assets/${encodeURIComponent(params.assetId)}?key=${encodeURIComponent(params.key)}`,
       {
         headers: {
           accept: "application/json",
@@ -96,7 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     const originalResponse = await fetch(
-      `${params.origin}/api/assets/${params.assetId}/original?key=${params.key}`,
+      `${params.origin}/api/assets/${encodeURIComponent(params.assetId)}/original?key=${encodeURIComponent(params.key)}`,
       {
         headers: {
           accept: "application/octet-stream",

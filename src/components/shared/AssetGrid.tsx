@@ -167,7 +167,7 @@ const AssetGrid = forwardRef<AssetGridRef, AssetGridProps>(({ assets, isInternal
         asset.type === "VIDEO"
           ? [
             {
-              src: asset.downloadUrl as string,
+              src: (asset.downloadUrl || asset.videoURL) as string,
               type: "video/mp4",
             },
           ]
