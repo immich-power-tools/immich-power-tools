@@ -11,7 +11,6 @@ import { mapOriginalPathToScanPath, MissingOriginalsConfigError } from "./pathMa
 export interface MissingOriginalAsset {
   id: string;
   ownerId: string;
-  deviceId: string;
   type: string;
   originalPath: string;
   mappedPath: string;
@@ -234,7 +233,6 @@ export const scanMissingOriginals = async ({
       .selectDistinctOn([assets.id], {
         id: assets.id,
         ownerId: assets.ownerId,
-        deviceId: assets.deviceId,
         type: assets.type,
         originalPath: assets.originalPath,
         isFavorite: assets.isFavorite,

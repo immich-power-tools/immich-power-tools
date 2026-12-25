@@ -2,21 +2,15 @@ import { ENV } from "@/config/environment";
 import { appDb } from "@/db";
 import { apiKeys } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
-import { JsonWebTokenError, verify } from "jsonwebtoken";
+import { JsonWebTokenError } from "jsonwebtoken";
 import { NextApiResponse } from "next";
 
 import { NextApiRequest } from "next";
-
-interface ShareLinkFilters {
-  personIds: string[];
-  albumIds: string[];
-  startDate: string;
-  endDate: string;
-}
+import { areAssetsInShare, verifyShareToken } from "@/handlers/serverUtils/shareLink.utils";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const { token } = req.query;
-  const { assetIds } = req.body;
+  const assetIds: unknown = req.body?.assetIds;
   try {
     if (!token) {
       return res.status(404).json({ message: "Token not found" });
@@ -25,10 +19,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(405).json({ message: "Method not allowed" });
     }
 
-    const decoded = verify(token as string, ENV.JWT_SECRET) as { userId: string };
+    const decoded = verifyShareToken(token);
 
-    if (!decoded) {
-      return res.status(401).json({ message: "Unauthorized" });
+    if (!Array.isArray(assetIds) || assetIds.length === 0) {
+      return res.status(400).json({ message: "assetIds must be a non-empty array" });
+    }
+    // The share key can read everything the sharer owns: only allow assets
+    // this link actually exposes.
+    if (!(await areAssetsInShare(decoded, assetIds))) {
+      return res.status(403).json({ message: "Some assets are not part of this share link" });
     }
 
     const [keyRow] = await appDb

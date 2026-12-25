@@ -1,6 +1,7 @@
 export const ENV = {
-  IMMICH_URL: (process.env.IMMICH_URL || 'http://immich_server:2283') as string,
-  EXTERNAL_IMMICH_URL: (process.env.EXTERNAL_IMMICH_URL || process.env.IMMICH_URL) as string,
+  // No trailing slash: URLs are built as `${IMMICH_URL}/api/...`
+  IMMICH_URL: (process.env.IMMICH_URL || 'http://immich_server:2283').replace(/\/+$/, ''),
+  EXTERNAL_IMMICH_URL: (process.env.EXTERNAL_IMMICH_URL || process.env.IMMICH_URL || '').replace(/\/+$/, ''),
   IMMICH_API_KEY: process.env.IMMICH_API_KEY as string,
   DATABASE_URL: process.env.DATABASE_URL as string,
   DB_USERNAME: process.env.DB_USERNAME as string,

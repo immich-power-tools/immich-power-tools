@@ -7,15 +7,17 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 # Rebuild the source code only when needed
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /app
+# Opt out of Next.js telemetry during the build as well as at runtime
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
 # Production image, copy all the files and run next
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 # Define a build argument
 ARG VERSION=dev
@@ -53,9 +55,7 @@ EXPOSE 3000
 
 ENV PORT=3000
 
-# Next.js collects completely anonymous telemetry data about general usage.
-# Learn more here: https://nextjs.org/telemetry
-# Uncomment the following line in case you want to disable telemetry.
+# Opt out of Next.js telemetry: https://nextjs.org/telemetry
 ENV NEXT_TELEMETRY_DISABLED=1
 
 ENV HOSTNAME=0.0.0.0

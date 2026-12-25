@@ -8,6 +8,7 @@ import { getUserHeaders } from "@/helpers/user.helper";
 import { runImportJob } from "@/workers/import/runner";
 import { getProcessor } from "@/workers/import/registry";
 import { ENV } from "@/config/environment";
+import { parseRemoteOrigin } from "@/pages/api/import-shared/helpers";
 
 const IMPORT_API_KEY_SETTING = "import_api_key";
 
@@ -38,6 +39,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!platform || !url || !Array.isArray(assets) || assets.length === 0) {
     return res.status(400).json({ error: "platform, url, and assets are required" });
+  }
+
+  // The worker fetches from these later, so check them before storing.
+  if (!parseRemoteOrigin(url) || (urlConfig?.apiBase !== undefined && !parseRemoteOrigin(urlConfig.apiBase))) {
+    return res.status(400).json({ error: "url must be an http(s) URL" });
   }
 
   if (assets.some((a: unknown) => typeof (a as any).id !== "string")) {

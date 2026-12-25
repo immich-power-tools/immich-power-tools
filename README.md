@@ -56,12 +56,12 @@ volumes:
   immich-power-tools-data:
 ```
 
-Add the Immich API Key and immich url's to the env file (which you already have for the immich).
+Add the immich url's (and optionally an Immich API Key, see [Authentication](#-authentication)) to the env file (which you already have for the immich).
 You also need to add `DB_PORT` (Default 5432) and `DB_HOST`, which has to be set to the name of the immich database
 container (Default `immich_postgres`).
 
 ```bash
-IMMICH_API_KEY= # your_immich_api_key
+IMMICH_API_KEY= # Optional - leave empty to log in with your Immich account (see Authentication below)
 IMMICH_URL = "http://local-ip-of-immich:port" # Your immich instace ip address and port
 EXTERNAL_IMMICH_URL = "https://external-address" # External address of immich
 
@@ -76,6 +76,26 @@ AI_MODEL="gpt-4o-mini" # e.g. gpt-4o-mini, llama-3.1-8b-instant, llama3.1
 Refer here for obtaining Immich API Key: https://immich.app/docs/features/command-line-interface#obtain-the-api-key
 
 > [!NOTE] When creating the API key, make sure you select all the permissions for the API key.  
+
+#### 🔐 Authentication
+
+Power Tools works in one of two modes, depending on `IMMICH_API_KEY`:
+
+- **Login (recommended)** — leave `IMMICH_API_KEY` empty. Power Tools shows a login screen and everyone signs in with their own Immich account (email/password, or OAuth if `OAUTH_ENABLED=true`). Each user only sees their own library.
+- **API key** — set `IMMICH_API_KEY`. There is no login screen: anyone who can open Power Tools uses it as the owner of that key. Only use this when Power Tools is not reachable by others (for example, behind your own authentication proxy or on a private network).
+
+#### Method 2 - Portainer
+
+If you're using portainer, run the docker using `docker run` and add the power tools to the same network as immich.
+
+```bash
+# Run the power tools from docker 
+docker run -d --name immich_power_tools -p 8001:3000 -v immich-power-tools-data:/app/data --env-file .env ghcr.io/immich-power-tools/immich-power-tools:latest
+
+# Add Power tools to the same network as immich
+docker network connect immich_default immich_power_tools
+```
+
 
 ### Optional: Missing Originals Tool
 
@@ -117,19 +137,6 @@ MISSING_ORIGINALS_MAX_MISSING_PERCENT=20
 MISSING_ORIGINALS_CONCURRENCY=64
 ```
 
-#### Method 2 - Portainer
-
-If you're using portainer, run the docker using `docker run` and add the power tools to the same network as immich.
-
-```bash
-# Run the power tools from docker 
-docker run -d --name immich_power_tools -p 8001:3000 -v immich-power-tools-data:/app/data --env-file .env ghcr.io/immich-power-tools/immich-power-tools:latest
-
-# Add Power tools to the same network as immich
-docker network connect immich_default immich_power_tools
-```
-
-
 ### 🚀 For local development
 
 > [!NOTE]  
@@ -140,7 +147,7 @@ Copy paste the `.env.example` to `.env` and fill in the values.
 
 ```bash
   IMMICH_URL="" # Immich URL
-  IMMICH_API_KEY="" # Immich API Key
+  IMMICH_API_KEY="" # Optional - Immich API Key (leave empty to log in with your Immich account)
   DB_USERNAME="" # Postgress Database Username
   DB_PASSWORD = "" # Postgres Database Password
   DB_HOST = "" # Postgres Host (IP address or hostname of the database)
