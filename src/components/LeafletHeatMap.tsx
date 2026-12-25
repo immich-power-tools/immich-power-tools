@@ -5,9 +5,16 @@ import 'leaflet.heat';
 import { getAssetGeoHeatmap, IHeatMapParams } from '@/handlers/api/asset.handler';
 import { Loader2 } from 'lucide-react';
 
-// Fix for default markers in Leaflet
-import 'leaflet-defaulticon-compatibility/dist/leaflet-defaulticon-compatibility.css';
-import 'leaflet-defaulticon-compatibility';
+// Fix default marker icons for bundlers that don't support ~ aliases
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
+
+L.Icon.Default.mergeOptions({
+  iconUrl: typeof markerIcon === 'string' ? markerIcon : markerIcon.src,
+  iconRetinaUrl: typeof markerIcon2x === 'string' ? markerIcon2x : markerIcon2x.src,
+  shadowUrl: typeof markerShadow === 'string' ? markerShadow : markerShadow.src,
+});
 
 interface LeafletHeatMapProps {
   filters: IHeatMapParams;
@@ -26,8 +33,10 @@ const LeafletHeatMap: React.FC<LeafletHeatMapProps> = ({ filters, isDarkMode, on
 
     // Initialize the map
     const map = L.map(mapContainerRef.current, {
-      center: [0, 0],
+      center: [20, 0],
       zoom: 2,
+      minZoom: 2,
+      maxZoom: 18,
       zoomControl: true,
       scrollWheelZoom: true,
       doubleClickZoom: true,
@@ -35,6 +44,9 @@ const LeafletHeatMap: React.FC<LeafletHeatMapProps> = ({ filters, isDarkMode, on
       keyboard: true,
       dragging: true,
       touchZoom: true,
+      worldCopyJump: true,
+      maxBounds: [[-85, -Infinity], [85, Infinity]],
+      maxBoundsViscosity: 1.0,
     });
 
     mapRef.current = map;
@@ -76,10 +88,10 @@ const LeafletHeatMap: React.FC<LeafletHeatMapProps> = ({ filters, isDarkMode, on
       }
 
       // Create new heat layer with the data
-      // Convert [lng, lat] to [lat, lng, intensity] format for leaflet.heat
-      const heatData: [number, number, number][] = data.map(([lng, lat]: [number, number]) => [
+      // Convert [lon, lat] to [lat, lon, intensity] format for leaflet.heat
+      const heatData: [number, number, number][] = data.map(([lon, lat]: [number, number]) => [
         lat, // latitude first for leaflet.heat
-        lng, // longitude second
+        lon, // longitude second
         1    // intensity (weight)
       ]);
 

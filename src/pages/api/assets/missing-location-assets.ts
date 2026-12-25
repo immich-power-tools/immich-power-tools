@@ -8,21 +8,18 @@ import { albumsAssetsAssets } from "@/schema/albumAssetsAssets.schema";
 import { albums } from "@/schema/albums.schema";
 import { IUser } from "@/types/user";
 import { addDays } from "date-fns";
-import { and, eq, gte, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 const getRowsByDates = async (startDateDate: Date, endDateDate: Date, currentUser: IUser) => {
   return db
     .select({
       id: assets.id,
-      deviceId: assets.deviceId,
       type: assets.type,
       originalPath: assets.originalPath,
       isFavorite: assets.isFavorite,
       duration: assets.duration,
-      encodedVideoPath: assets.encodedVideoPath,
       originalFileName: assets.originalFileName,
-      
       deletedAt: assets.deletedAt,
       localDateTime: assets.localDateTime,
       exifImageWidth: exif.exifImageWidth,
@@ -48,14 +45,11 @@ const getRowsByDates = async (startDateDate: Date, endDateDate: Date, currentUse
 const getRowsByAlbums = async (currentUser: IUser, albumId: string) => {
   return db.select({
     id: assets.id,
-    deviceId: assets.deviceId,
     type: assets.type,
     originalPath: assets.originalPath,
     isFavorite: assets.isFavorite,
     duration: assets.duration,
-    encodedVideoPath: assets.encodedVideoPath,
     originalFileName: assets.originalFileName,
-    
     deletedAt: assets.deletedAt,
     localDateTime: assets.localDateTime,
     exifImageWidth: exif.exifImageWidth,
@@ -83,9 +77,8 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse
 ) {
-  const { startDate, groupBy, albumId } = req.query as {
+  const { startDate, albumId } = req.query as {
     startDate: string;
-    groupBy: "date" | "album";
     albumId?: string;
   };
 

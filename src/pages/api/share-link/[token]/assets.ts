@@ -1,7 +1,7 @@
 import { db } from "@/config/db";
 import { ENV } from "@/config/environment";
-import { desc, gte, lte, sql } from "drizzle-orm";
-import { eq, inArray, or, isNull, count } from "drizzle-orm";
+import { desc, gte, lte } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { assetFaces, assets, exif } from "@/schema";
 import { and } from "drizzle-orm";
 import { JsonWebTokenError, sign, verify } from "jsonwebtoken";
@@ -56,14 +56,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const dbAssets = await db.select({
       id: assets.id,
-      deviceId: assets.deviceId,
       type: assets.type,
       originalPath: assets.originalPath,
       isFavorite: assets.isFavorite,
       duration: assets.duration,
-      encodedVideoPath: assets.encodedVideoPath,
       originalFileName: assets.originalFileName,
-      
       deletedAt: assets.deletedAt,
       localDateTime: assets.localDateTime,
       exifImageWidth: exif.exifImageWidth,
@@ -80,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .leftJoin(albums, eq(albumsAssetsAssets.albumId, albums.id))
       .innerJoin(exif, eq(exif.assetId, assets.id))
       .where(and(
-        filteredPersonIds?.length > 0 ? inArray(assetFaces.personId, filteredPersonIds) : undefined,
+        filteredPersonIds?.length > 0 ? inArray(assetFaces.personGroupId, filteredPersonIds) : undefined,
         albumIds?.length > 0 ? inArray(albums.id, albumIds) : undefined,
         startDate ? gte(assets.createdAt, new Date(startDate)) : undefined,
         endDate ? lte(assets.createdAt, new Date(endDate)) : undefined,
@@ -94,7 +91,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return {
         ...asset,
         localDateTime: new Date(asset.localDateTime),
-        duration: asset.duration ? parseInt(asset.duration) : 0,
+        duration: asset.duration ?? 0,
         exifImageWidth: (isFlipped(asset.orientation) ? asset.exifImageHeight : asset.exifImageWidth) ?? 0,
         exifImageHeight: (isFlipped(asset.orientation) ? asset.exifImageWidth : asset.exifImageHeight) ?? 0,
         dateTimeOriginal: new Date(asset.dateTimeOriginal || new Date()).toISOString(),
