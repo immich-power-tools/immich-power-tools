@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { detectNextcloud, checkPasswordProtection, listNextcloudFiles } from "./import-shared/nextcloud";
 import { detectEnte, fetchEnteAlbum } from "./import-shared/ente";
+import { parseRemoteOrigin } from "./import-shared/helpers";
+import { getCurrentUser } from "@/handlers/serverUtils/user.utils";
 
 interface IAlbumContributorCount {
   userId: string;
@@ -107,17 +109,16 @@ const parseSharedLink = (link: string) => {
   if (!trimmed) {
     return null;
   }
-  try {
-    const url = new URL(trimmed);
-    const segments = url.pathname.split("/").filter(Boolean);
-    const key = segments.pop();
-    if (!key) {
-      return null;
-    }
-    return { key, origin: url.origin, original: trimmed };
-  } catch (_err) {
+  const origin = parseRemoteOrigin(trimmed);
+  if (!origin) {
     return null;
   }
+  const segments = new URL(trimmed).pathname.split("/").filter(Boolean);
+  const key = segments.pop();
+  if (!key) {
+    return null;
+  }
+  return { key, origin, original: trimmed };
 };
 
 const enumerateAlbumAssets = async (
@@ -126,13 +127,13 @@ const enumerateAlbumAssets = async (
   authQuery: string
 ): Promise<IImportSharedAsset[]> => {
   const buckets = await fetchJson<{ timeBucket: string }[]>(
-    `${origin}/api/timeline/buckets?albumId=${albumId}&${authQuery}`
+    `${origin}/api/timeline/buckets?albumId=${encodeURIComponent(albumId)}&${authQuery}`
   );
 
   const assets: IImportSharedAsset[] = [];
   for (const bucket of buckets) {
     const columns = await fetchJson<ITimeBucketAssets>(
-      `${origin}/api/timeline/bucket?albumId=${albumId}&timeBucket=${encodeURIComponent(bucket.timeBucket)}&${authQuery}`
+      `${origin}/api/timeline/bucket?albumId=${encodeURIComponent(albumId)}&timeBucket=${encodeURIComponent(bucket.timeBucket)}&${authQuery}`
     );
     const count = columns.id?.length ?? 0;
     for (let i = 0; i < count; i++) {
@@ -172,7 +173,8 @@ const fetchJson = async <T>(url: string) => {
       (err as any).code = "INVALID_PASSWORD";
       throw err;
     }
-    throw new Error(`Request failed for ${url} (status ${response.status})`);
+    // url carries the share key/password: keep it out of the message.
+    throw new Error(`Request to the shared server failed (status ${response.status})`);
   }
   return (await response.json()) as T;
 };
@@ -181,6 +183,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return respondWithError(res, 405, "Method Not Allowed");
+  }
+
+  const currentUser = await getCurrentUser(req);
+  if (!currentUser) {
+    return respondWithError(res, 401, "Unauthorized");
   }
 
   const payload = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
@@ -342,11 +349,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json(responseBody);
     } catch (error: any) {
       console.error("Ente import shared error", error);
-      return respondWithError(
-        res,
-        500,
-        error?.message ?? "Failed to fetch Ente album"
-      );
+      return respondWithError(res, 500, error?.message ?? "Failed to fetch Ente album");
     }
   }
 
@@ -357,8 +360,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const authQuery = password
-    ? `key=${parsed.key}&password=${encodeURIComponent(password)}`
-    : `key=${parsed.key}`;
+    ? `key=${encodeURIComponent(parsed.key)}&password=${encodeURIComponent(password)}`
+    : `key=${encodeURIComponent(parsed.key)}`;
 
   try {
     const sharedLink = await fetchJson<ImmichSharedLinkResponse>(
@@ -370,7 +373,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (albumId) {
       const album = await fetchJson<ImmichAlbumResponse>(
-        `${parsed.origin}/api/albums/${albumId}?${authQuery}`
+        `${parsed.origin}/api/albums/${encodeURIComponent(albumId)}?${authQuery}`
       );
 
       const assets = await enumerateAlbumAssets(parsed.origin, albumId, authQuery);

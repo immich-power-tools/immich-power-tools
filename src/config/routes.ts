@@ -8,10 +8,11 @@ export const LOGOUT_PATH = BASE_API_ENDPOINT + "/users/logout";
 
 export const LIST_PEOPLE_PATH = BASE_API_ENDPOINT + "/people/list";
 export const LIST_TAGS_PATH = BASE_API_ENDPOINT + "/tags";
-// Create-or-get a tag by name, and single-tag delete/color-update — both
-// proxied straight to Immich with the requesting user's own session.
+// Create-or-get a tag by name, then assign it to assets or manage the tag.
+// Proxied straight to Immich with the requesting user's own session.
 export const CREATE_OR_GET_TAG_PATH = BASE_PROXY_ENDPOINT + "/tags";
 export const TAG_PATH = (tagId: string) => BASE_PROXY_ENDPOINT + "/tags/" + tagId;
+export const TAG_ASSETS_PATH = (tagId: string) => BASE_PROXY_ENDPOINT + "/tags/" + tagId + "/assets";
 // Rename / nest / un-nest go through this app's own endpoint — Immich v3's
 // tag update can't change name or parentId, so those recreate the tag (see
 // lib/tag-manager/move.ts).
@@ -35,7 +36,6 @@ export const ALBUM_INFO_PATH = (id: string) => BASE_API_ENDPOINT + "/albums/" + 
 
 export const ALBUM_PEOPLE_PATH = (id: string) => BASE_API_ENDPOINT + "/albums/" + id + "/people";
 export const ALBUM_ASSETS_PATH = (id: string) => BASE_API_ENDPOINT + "/albums/" + id + "/assets";
-export const ALBUM_ASSETS_PATH_PUBLIC = (id: string) => BASE_API_ENDPOINT + "/albums/" + id + "/public-assets";
 export const CREATE_ALBUM_PATH = BASE_PROXY_ENDPOINT + "/albums";
 export const ADD_ASSETS_ALBUMS_PATH = (id: string) => BASE_PROXY_ENDPOINT + "/albums/" + id + "/assets";
 export const SHARE_ALBUMS_PATH = BASE_API_ENDPOINT + "/albums/share";
@@ -56,6 +56,8 @@ export const ASSET_VIDEO_PATH = (id: string) => BASE_PROXY_ENDPOINT + "/asset/vi
 export const ASSET_GEO_HEATMAP_PATH = BASE_API_ENDPOINT + "/assets/geo-heatmap";
 export const LIST_EMPTY_VIDEOS_PATH = BASE_API_ENDPOINT + "/assets/empty-videos";
 export const LIST_ORPHAN_ASSETS_PATH = BASE_API_ENDPOINT + "/assets/orphan-finder";
+export const LIST_CULL_ASSETS_PATH = BASE_API_ENDPOINT + "/assets/cull-assets";
+export const ASSET_DETAIL_PATH = (id: string) => BASE_API_ENDPOINT + "/assets/" + id + "/detail";
 
 
 
