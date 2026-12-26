@@ -6,7 +6,15 @@ import { users } from "@/schema/users.schema";
 import { eq, and, isNotNull } from "drizzle-orm";
 import { executeWorkflow } from "./engine";
 
-const scheduledTasks = new Map<string, ScheduledTask>();
+// Store the registry on globalThis so Next.js server chunks (instrumentation.ts
+// and API routes are bundled separately) and dev-mode HMR share one task Map.
+const globalForScheduler = globalThis as typeof globalThis & {
+  __workflowScheduledTasks?: Map<string, ScheduledTask>;
+};
+
+const scheduledTasks =
+  globalForScheduler.__workflowScheduledTasks ??
+  (globalForScheduler.__workflowScheduledTasks = new Map<string, ScheduledTask>());
 
 export async function registerWorkflow(workflowId: string, cronSchedule: string, ownerId: string) {
   // Unregister if already exists
