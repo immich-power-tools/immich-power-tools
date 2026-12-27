@@ -152,6 +152,19 @@ export const addAssetToAlbum = async (albumId: string, assetId: string, headers:
   }
 };
 
+export const toImmichDateTime = (value?: string | null): string => {
+  const raw = value?.trim();
+  if (!raw) return new Date().toISOString();
+
+  // Shared links can return a timestamp with no timezone, e.g. "2026-08-16T13:25:12.141".
+  // Immich rejects that, so read it as UTC and add the missing designator.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T00:00:00.000Z`;
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw)) {
+    return `${raw.replace(" ", "T")}Z`;
+  }
+  return raw;
+};
+
 export interface SharedAssetPayload {
   id: string;
   originalFileName?: string;
@@ -182,8 +195,8 @@ export const uploadAssetBuffer = async (
   const uint8Array = new Uint8Array(payload.buffer.byteLength);
   uint8Array.set(payload.buffer);
   const blob = new Blob([uint8Array.buffer], { type: contentType });
-  const createdAt = asset.fileCreatedAt ?? asset.localDateTime ?? new Date().toISOString();
-  const modifiedAt = asset.localDateTime ?? asset.fileCreatedAt ?? createdAt;
+  const createdAt = toImmichDateTime(asset.fileCreatedAt ?? asset.localDateTime);
+  const modifiedAt = toImmichDateTime(asset.localDateTime ?? asset.fileCreatedAt ?? createdAt);
 
   const formData = new FormData();
   formData.set("fileCreatedAt", createdAt);
