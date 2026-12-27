@@ -8,6 +8,7 @@ import {
   tagAssetWithPowerTools,
   fetchSourceAssetChecksum,
   findExistingAssetIds,
+  toImmichDateTime,
 } from "./helpers";
 
 interface ISharedAssetPayload {
@@ -312,8 +313,8 @@ const uploadAssetBuffer = async (
   const uint8Array = new Uint8Array(payload.buffer.byteLength);
   uint8Array.set(payload.buffer);
   const blob = new Blob([uint8Array.buffer], { type: contentType });
-  const createdAt = asset.fileCreatedAt ?? asset.localDateTime ?? new Date().toISOString();
-  const modifiedAt = asset.localDateTime ?? asset.fileCreatedAt ?? createdAt;
+  const createdAt = toImmichDateTime(asset.fileCreatedAt ?? asset.localDateTime);
+  const modifiedAt = toImmichDateTime(asset.localDateTime ?? asset.fileCreatedAt ?? createdAt);
 
   const formData = new FormData();
   formData.set("fileCreatedAt", createdAt);
