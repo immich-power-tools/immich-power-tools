@@ -186,8 +186,8 @@ export async function executeAction(
     case "tag": {
       if (!config.tagName) throw new Error("Tag name is required");
       try {
-        // Create or get tag
-        const tag = await immichFetch("/tags", "POST", { name: config.tagName }, user);
+        // Create or get tag. PUT upserts, POST fails if the tag already exists.
+        const [tag] = await immichFetch("/tags", "PUT", { tags: [config.tagName] }, user);
         // Tag assets
         await immichFetchBatched(`/tags/${tag.id}/assets`, "PUT", assetIds, {}, user);
         return { action: "tag", assetsProcessed: assetIds.length };
