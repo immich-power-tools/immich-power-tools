@@ -49,6 +49,8 @@ export default function AssetHeatMap() {
   const months = useMemo(() => {
     if (selection === ROLLING) {
       const cursor = new Date();
+      // on the 31st, going back a month can land in the same month again
+      cursor.setDate(1);
       const out: string[] = [];
       for (let i = 0; i < 12; i++) {
         out.push(cursor.toLocaleString("default", { month: "short" }));
